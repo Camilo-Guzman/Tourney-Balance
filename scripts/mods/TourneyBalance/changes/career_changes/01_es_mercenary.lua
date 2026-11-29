@@ -30,6 +30,7 @@ local is_local = require("scripts/mods/TourneyBalance/_api/shared_utils").is_loc
 
 		**Black Market Supplies**
 		- Increased ammo bonus to 50% (from 30%).
+		- Additionally grants 30% increased reload speed.
 
 		**On Yer Feet, Mates!**
 		- Ultimate cooldown is instantly refunded when an ally is knocked down.
@@ -184,14 +185,19 @@ mod_api.update_talent("es_mercenary", 5, 2, { -- update description
 mod_api.update_talent_buff_template("empire_soldier", "markus_mercenary_max_ammo", {
 	multiplier = 0.5, -- 0.3
 })
-mod_api.update_talent("es_mercenary", 5, 3, { -- update description
-	description_values = {
-		{
-			value_type = "percent",
-			value = 0.5, -- buff_tweak_data.markus_mercenary_max_ammo.multiplier
-		},
+mod_api.insert_talent_buff_template("empire_soldier", "tb_markus_mercenary_reload_speed", {
+	stat_buff = "reload_speed",
+	max_stacks = 1,
+	multiplier = -0.3, -- 30% faster
+})
+mod_api.update_talent("es_mercenary", 5, 3, {
+	description_values = {},
+	buffs = {
+		"markus_mercenary_max_ammo",
+		"tb_markus_mercenary_reload_speed",
 	},
 })
+mod_api.insert_text("markus_mercenary_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 30%.")
 
 --[[
 	On Yer Feet, Mates!

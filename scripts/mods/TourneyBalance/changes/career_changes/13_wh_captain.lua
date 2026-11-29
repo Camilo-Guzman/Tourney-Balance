@@ -27,6 +27,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 
 		**Always Prepared**
 		- Increased ammo bonus to 50% (from 30%).
+		- Additionally grants 30% increased reload speed.
 
 		**I Shall Judge You All**
 		- Headshots (melee and ranged) also apply Witch Hunt (and Templar's Knowledge) to all enemies hit, including Lords and Monsters.
@@ -161,14 +162,19 @@ mod_api.insert_text("victor_witchhunter_dodge_range_desc", "Increases dodge rang
 mod_api.update_talent_buff_template("witch_hunter", "victor_witchhunter_max_ammo", {
 	multiplier = 0.5, -- 0.3
 })
-mod_api.update_talent("wh_captain", 5, 3, { -- update description
-	description_values = {
-		{
-			value_type = "percent",
-			value = 0.5, -- buff_tweak_data.victor_witchhunter_max_ammo.multiplier
-		},
+mod_api.insert_talent_buff_template("witch_hunter", "tb_victor_witchhunter_reload_speed", {
+	stat_buff = "reload_speed",
+	max_stacks = 1,
+	multiplier = -0.3, -- 30% faster
+})
+mod_api.update_talent("wh_captain", 5, 3, {
+	description_values = {},
+	buffs = {
+		"victor_witchhunter_max_ammo",
+		"tb_victor_witchhunter_reload_speed",
 	},
 })
+mod_api.insert_text("victor_witchhunter_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 30%.")
 
 --[[
 	I Shall Judge You All
