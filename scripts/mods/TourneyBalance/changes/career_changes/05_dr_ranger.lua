@@ -14,6 +14,7 @@ local random_utils = require("scripts/mods/TourneyBalance/_api/random_utils")
 		### Talents
 		**Last Resort**
 		- Now triggers when the weapon's clip is empty, instead of when totally out of ammo.
+		- Reloading now keeps the buff until hit hit.
 		- Fixed a bug where the buff would never trigger for non-host players.
 
 		**Foe-Feller**
@@ -140,13 +141,134 @@ mod_api.insert_text("career_passive_desc_dr_3c_2", "Double effective range for r
 --[[
 	Last Resort
 ]]
+-- Empty clip: power buff. Reload: swapped for a charge (copy of it) that lasts for the next melee or ranged hit.
+-- All server-side. The charge is removed after the hit, never in the proc: on_hit fires BEFORE the hit's damage
+-- is calculated, so removing it right away would take the power off that very hit.
+local LAST_RESORT_BUFF = "bardin_ranger_melee_damage_on_no_ammo"
+local LAST_RESORT_CHARGE_BUFF = "tb_bardin_ranger_last_resort_charge"
+local last_resort_template = BuffTemplates[LAST_RESORT_BUFF].buffs[1]
+
+mod_api.insert_talent_buff_template("dwarf_ranger", LAST_RESORT_CHARGE_BUFF, {
+	icon = last_resort_template.icon,
+	max_stacks = 1,
+	multiplier = last_resort_template.multiplier,
+	priority_buff = true,
+	stat_buff = "power_level",
+})
+
+local function tb_last_resort_add(owner_unit, buff_extension, buff_name)
+	if buff_extension:get_non_stacking_buff(buff_name) then
+		return
+	end
+
+	local server_buff_id = Managers.state.entity:system("buff_system"):add_buff(owner_unit, buff_name, owner_unit, true)
+	local added_buff = buff_extension:get_non_stacking_buff(buff_name)
+
+	if added_buff then
+		added_buff.server_buff_id = server_buff_id
+	end
+end
+
+local function tb_last_resort_remove(owner_unit, buff_extension, buff_name)
+	local active_buff = buff_extension:get_non_stacking_buff(buff_name)
+
+	if not (active_buff and active_buff.server_buff_id) then
+		return false
+	end
+
+	Managers.state.entity:system("buff_system"):remove_server_controlled_buff(owner_unit, active_buff.server_buff_id)
+
+	return true
+end
+
+-- Owner -> game time at which their used charge gets removed
+local tb_last_resort_spent = {}
+-- A melee swing hits its targets over several frames, keep the charge for the rest of the cleave
+local LAST_RESORT_MELEE_LINGER = 0.3
+
+mod_api.insert_proc_function("tb_bardin_ranger_last_resort_empty", function (owner_unit, buff, params)
+	if not Managers.state.network.is_server then
+		return
+	end
+
+	local buff_extension = ScriptUnit.has_extension(owner_unit, "buff_system")
+
+	if buff_extension then
+		tb_last_resort_spent[owner_unit] = nil
+		tb_last_resort_remove(owner_unit, buff_extension, LAST_RESORT_CHARGE_BUFF)
+		tb_last_resort_add(owner_unit, buff_extension, LAST_RESORT_BUFF)
+	end
+end)
+
+mod_api.insert_proc_function("tb_bardin_ranger_last_resort_reload", function (owner_unit, buff, params)
+	if not Managers.state.network.is_server then
+		return
+	end
+
+	local buff_extension = ScriptUnit.has_extension(owner_unit, "buff_system")
+
+	if buff_extension and tb_last_resort_remove(owner_unit, buff_extension, LAST_RESORT_BUFF) then
+		tb_last_resort_add(owner_unit, buff_extension, LAST_RESORT_CHARGE_BUFF)
+	end
+end)
+
+mod_api.insert_proc_function("tb_bardin_ranger_last_resort_hit", function (owner_unit, buff, params)
+	local attack_type = params[2]
+
+	-- bombs don't use the charge
+	if not Managers.state.network.is_server or attack_type == "grenade" or tb_last_resort_spent[owner_unit] then
+		return
+	end
+
+	local buff_extension = ScriptUnit.has_extension(owner_unit, "buff_system")
+
+	if buff_extension and buff_extension:get_non_stacking_buff(LAST_RESORT_CHARGE_BUFF) then
+		local linger = RangedAttackTypes[attack_type] and 0 or LAST_RESORT_MELEE_LINGER
+
+		tb_last_resort_spent[owner_unit] = Managers.time:time("game") + linger
+	end
+end)
+
+mod:add_update_function(function (dt)
+	if not next(tb_last_resort_spent) then
+		return
+	end
+
+	local t = Managers.time:time("game") -- nil once the level is gone
+
+	for owner_unit, remove_t in pairs(tb_last_resort_spent) do
+		if not t or t >= remove_t then
+			tb_last_resort_spent[owner_unit] = nil
+
+			local buff_extension = t and ALIVE[owner_unit] and ScriptUnit.has_extension(owner_unit, "buff_system")
+
+			if buff_extension then
+				tb_last_resort_remove(owner_unit, buff_extension, LAST_RESORT_CHARGE_BUFF)
+			end
+		end
+	end
+end)
+
 mod_api.update_talent_buff_template("dwarf_ranger", "bardin_ranger_increased_melee_damage_on_no_ammo_add", {
 	event = "on_ammo_clip_used", -- on_last_ammo_used
+	buff_func = "tb_bardin_ranger_last_resort_empty", -- bardin_ranger_add_power_on_no_ammo_proc
 })
 mod_api.update_talent_buff_template("dwarf_ranger", "bardin_ranger_increased_melee_damage_on_no_ammo_remove", {
-	event = "on_reload", -- on_gained_ammo_from_no_ammo
+	event = "on_hit", -- on_gained_ammo_from_no_ammo
+	buff_func = "tb_bardin_ranger_last_resort_hit", -- bardin_ranger_remove_power_on_no_ammo_proc
 })
-mod_api.insert_text("bardin_ranger_increased_melee_damage_on_no_ammo_desc", "Increases power by 25%% while the weapon's clip is empty.")
+mod_api.insert_talent_buff_template("dwarf_ranger", "tb_bardin_ranger_last_resort_reload", {
+	event = "on_reload",
+	buff_func = "tb_bardin_ranger_last_resort_reload",
+})
+mod_api.update_talent("dr_ranger", 2, 1, {
+	buffs = {
+		"bardin_ranger_increased_melee_damage_on_no_ammo_add",
+		"bardin_ranger_increased_melee_damage_on_no_ammo_remove",
+		"tb_bardin_ranger_last_resort_reload",
+	},
+})
+mod_api.insert_text("bardin_ranger_increased_melee_damage_on_no_ammo_desc", "Increases power by 25%% while the weapon's clip is empty. Reloading keeps the bonus until your next hit.")
 
 -- buff is handled server-side
 -- explicitly forwards to the server via rpc_proc_event

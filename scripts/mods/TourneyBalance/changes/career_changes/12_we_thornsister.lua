@@ -53,6 +53,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Reduced stagger strength against berserker and armoured enemies to medium_stagger (from heavy_stagger)
 
 		**Blackvenom Thicket**
+		- Enemies hit are stunned for 4 seconds (held in stagger, unable to act), including bosses and lords.
 		- With Recursive Toxin, a single cast applies both Blackvenom stacks.
 		- Its poison always applies the 12% increased damage taken, to all enemies (also upgrading existing melee poison stacks on non-trash enemies).
 	$END_TB
@@ -75,7 +76,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 -- PassiveAbilitySettings.we_thornsister.passive_ability_classes[1].init_data.cooldown = 80 -- 60
 -- mod_api.insert_text("career_passive_desc_we_thornsister", "Kerillian is granted Radiance (a free use of her career skill) every 80 seconds.")
 
--- Start with every Radiance charge ready (2 with Incandescence) instead of on cooldown.
+-- Start with all Radiance charges ready
 mod:hook_safe(PassiveAbilityThornsister, "extensions_ready", function (self)
 	local career_extension = self._career_extension
 
@@ -96,7 +97,7 @@ mod_api.update_talent_buff_template("wood_elf", "kerillian_thorn_sister_passive_
 --[[
 	An Attendance of Munificents
 ]]
--- The 25% healing received only applies to heals from THP talents and healing items.
+-- The 25% only applies to THP talent and healing item heals
 local MUNIFICENTS_BUFF = "kerillian_thorn_sister_passive_healing_received_aura_buff"
 local MUNIFICENTS_MULTIPLIER = BuffTemplates[MUNIFICENTS_BUFF].buffs[1].multiplier -- 0.25 (vanilla tweak data)
 local MUNIFICENTS_ITEM_HEAL_TYPES = {
@@ -104,8 +105,8 @@ local MUNIFICENTS_ITEM_HEAL_TYPES = {
 	healing_draught_temp_health = true,
 	bandage = true,
 	bandage_temp_health = true,
-	bandage_trinket = true, -- self-heal when using medical supplies on an ally (trinket)
-	buff_shared_medpack = true, -- nearby allies healed by medical supplies (trait)
+	bandage_trinket = true, -- trinket self-heal
+	buff_shared_medpack = true, -- medical supplies trait
 	buff_shared_medpack_temp_health = true,
 }
 
@@ -118,7 +119,7 @@ mod:hook(DamageUtils, "apply_buffs_to_heal", function (func, healed_unit, healer
 	if MUNIFICENTS_ITEM_HEAL_TYPES[heal_type] or mod:is_thp_talent_heal() then
 		local buff_extension = ScriptUnit.has_extension(healed_unit, "buff_system")
 
-		-- Added on the base amount, so it stacks additively with other healing received buffs like the stat did
+		-- Added on the base amount: stacks additively like the stat did
 		if buff_extension and buff_extension:has_buff_type(MUNIFICENTS_BUFF) then
 			buffed_heal_amount = buffed_heal_amount + heal_amount * MUNIFICENTS_MULTIPLIER
 		end
@@ -131,14 +132,13 @@ mod_api.insert_text("career_passive_desc_we_thornsister_c", "Healing received by
 --[[
 	Blackvenom Blades
 ]]
--- The melee poison's 12% damage taken only applies to trash enemies (not elite, special or boss).
+-- Melee poison's damage taken debuff only applies to trash
 local THORN_SISTER_POISON = "thorn_sister_passive_poison"
 local RECURSIVE_TOXIN_POISON = "thorn_sister_passive_poison_improved"
 local melee_poison_params = {}
 
--- Blackvenom Thicket and Ironbark's Thornbed always apply the full damage taken debuff. A refresh keeps a stack's
--- multiplier, so melee poison stacks on non-trash enemies (multiplier 0) are upgraded in place. Only the stat
--- entry is swapped, so the poison's dot timing and duration aren't touched.
+-- Upgrades melee poison stacks (multiplier 0) to the full debuff in place: a refresh keeps the multiplier,
+-- and swapping only the stat entry leaves dot timing and duration alone.
 local function upgrade_poison_debuff_stacks(target_unit, dot_template_name)
 	local buff_extension = ScriptUnit.has_extension(target_unit, "buff_system")
 	local poison_template = buff_extension and BuffTemplates[dot_template_name].buffs[1]
@@ -225,8 +225,7 @@ mod_api.insert_text("kerillian_thorn_sister_attack_speed_on_full_desc", "Increas
 --[[
 	Atharti's Delight
 ]]
--- Only melee headshots against poisoned enemies inflict the bleed (vanilla: any melee hit on a poisoned enemy).
--- params: hit_unit, attack_type, hit_zone_name, ...
+-- Bleed only on melee headshots against poisoned enemies. params: hit_unit, attack_type, hit_zone_name, ...
 mod_api.insert_proc_function("tb_thorn_sister_add_bleed_on_headshot", function (owner_unit, buff, params)
 	local hit_zone_name = params[3]
 
@@ -253,7 +252,7 @@ mod_api.update_talent("we_thornsister", 2, 3, {
 		},
 	},
 })
--- consume 1 stack only on hit
+-- Consume 1 stack, only on hit
 local TB_CRIT_STACK_AOE_WINDOW = 0.5
 local tb_crit_stack_last_aoe_consume_t = setmetatable({}, { __mode = "k" })
 mod_api.insert_proc_function("tb_thorn_sister_remove_crit_stack_on_first_hit", function (owner_unit, buff, params)
@@ -277,7 +276,7 @@ mod_api.insert_proc_function("tb_thorn_sister_remove_crit_stack_on_first_hit", f
 
 	return ProcFunctions.remove_ref_buff_stack_woods(owner_unit, buff, params)
 end)
--- Deepwood Staff's Lift consumes crit stack
+-- Deepwood Staff's Lift also consumes a stack
 mod_api.insert_proc_function("tb_thorn_sister_remove_crit_stack_on_lift", function (owner_unit, buff, params)
 	local action_kind = params[1]
 
@@ -312,7 +311,7 @@ mod_api.insert_text("kerillian_thorn_sister_faster_passive_desc", "Reduce the co
 --[[
 	Radiant Inheritance
 ]]
--- Give allies a depleting-icon timer matching Kerillian's own
+-- Depleting-icon timer for allies
 local radiant_thorn_ally_timer_ids = setmetatable({}, { __mode = "k" })
 mod_api.insert_talent_buff_template("wood_elf", "tb_radiant_inheritance_ally_timer", {
 	icon = "kerillian_thornsister_avatar",
@@ -325,15 +324,13 @@ local function tb_radiant_thorn_refresh_ally_timer(ally_unit, remaining_duration
 		external_optional_duration = remaining_duration,
 	})
 
-	-- A refresh of an already-tracked timer returns -1 (no new instance was created), so only
-	-- overwrite the tracked id on a genuine first add - otherwise we'd lose the id needed to
-	-- remove it later
+	-- A refresh returns -1: keep the tracked id so it can still be removed
 	if buff_id and buff_id ~= -1 then
 		radiant_thorn_ally_timer_ids[ally_unit] = buff_id
 	end
 end
 local function tb_radiant_thorn_duration_modifier(unit, sub_buff_template, duration, buff_extension, params)
-	-- Push the freshly (re)cast duration to every ally currently in range
+	-- Push the new duration to allies in range
 	if Managers.state.network.is_server then
 		local side = Managers.state.side.side_by_unit[unit]
 
@@ -355,7 +352,7 @@ local function tb_radiant_thorn_duration_modifier(unit, sub_buff_template, durat
 
 	return duration
 end
--- Piggybacks on the same per-tick range check the real aura buff already uses
+-- Piggybacks on the aura buff's range check
 local tb_radiant_thorn_vanilla_activate_buff_on_distance = BuffFunctionTemplates.functions.activate_buff_on_distance
 mod_api.insert_buff_function("tb_radiant_thorn_activate_buff_on_distance", function (owner_unit, buff, params)
 	tb_radiant_thorn_vanilla_activate_buff_on_distance(owner_unit, buff, params)
@@ -400,14 +397,12 @@ mod_api.update_talent_buff_template("wood_elf", "kerillian_thorn_sister_team_buf
 	duration_modifier_func = tb_radiant_thorn_duration_modifier,
 	update_func = "tb_radiant_thorn_activate_buff_on_distance",
 })
--- Radiance always triggers it (vanilla on_extra_ability_consumed). A regular Thornwake only does when it's
--- Blackvenom Thicket or an Ironbark Thornbed (flat wall). The wall-cast hook in the Ironbark section marks a
--- qualifying cast around client_owner_start_action, which is where start_activated_ability_cooldown fires
--- both events synchronously: on_extra_ability_consumed (Radiance only), then on_ability_cooldown_started.
+-- Radiance always triggers it, a regular Thornwake only as Blackvenom Thicket or Thornbed. The wall-cast hook
+-- below flags those around client_owner_start_action, which fires both events synchronously (Radiance first).
 local tb_radiant_regular_ult_qualifies = setmetatable({}, { __mode = "k" })
 
 mod_api.insert_proc_function("tb_radiant_inheritance_on_radiance", function (owner_unit, buff, params)
-	-- on_ability_cooldown_started follows for this same cast; don't add the aura a second time there
+	-- Don't add the aura again on this cast's on_ability_cooldown_started
 	tb_radiant_regular_ult_qualifies[owner_unit] = nil
 
 	return ProcFunctions.add_buff(owner_unit, buff, params)
@@ -422,7 +417,7 @@ end)
 mod_api.update_talent_buff_template("wood_elf", "kerillian_thorn_sister_passive_team_buff", {
 	buff_func = "tb_radiant_inheritance_on_radiance", -- add_buff
 })
--- Separate talent buff rather than a second sub-buff (vanilla asserts one sub-buff per talent buff)
+-- Separate talent buff: vanilla asserts one sub-buff per talent buff
 mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_thorn_sister_passive_team_buff_regular_ult", {
 	buff_func = "tb_radiant_inheritance_on_regular_ult",
 	buff_to_add = "kerillian_thorn_sister_team_buff_aura",
@@ -456,9 +451,7 @@ mod_api.insert_text("kerillian_thorn_sister_big_push_desc", "Pushing at full sta
 --[[
 	Ironbark Thicket
 ]]
--- Only kerillian_thorn_sister_tanky_wall tilts. action_three toggles flat-wall mode while aiming (unused by
--- this weapon otherwise). Casting with it off = vanilla upright wall. Casting with it on = fully flat, which
--- no longer blocks movement (collision tilts with the mesh) but slows any enemy that touches it instead.
+-- Tanky wall only: action_three toggles a flat wall while aiming. It doesn't block movement, but slows enemies.
 local function tb_tilt_wall_rotation(wall_rotation, tilt_angle)
 	local up = Vector3.up()
 	local forward = Quaternion.forward(wall_rotation)
@@ -470,15 +463,12 @@ local function tb_tilt_wall_rotation(wall_rotation, tilt_angle)
 	return Quaternion.look(tilted_forward, tilted_up)
 end
 
--- Flat wall segments -> casting Thornsister, weak-keyed; set in spawn_func below (server-only), read by the
--- enemy-slow/poison hook further down.
+-- Flat wall segment -> caster. Set in spawn_func (server-only).
 local tb_flat_wall_units = setmetatable({}, { __mode = "k" })
--- Shared by both slow mechanisms below.
-local TB_FLAT_WALL_ENEMY_SLOW_MULTIPLIER = 0.5 -- 50% slowdown
+local TB_FLAT_WALL_ENEMY_SLOW_MULTIPLIER = 0.5 -- 50% slowdown, used by both slows
 
--- AI movement has two independent code paths, so the slow is applied in two places:
--- (1) navbot-driven pathing (normal walk/run), via AINavigationExtension's movement-modifier stack - same
--- API the Necromancer's own charge slow uses.
+-- AI movement has two paths, so the slow is applied twice:
+-- (1) navbot pathing, via the movement-modifier stack
 mod_api.insert_buff_function("tb_apply_flat_wall_enemy_slow", function (unit, buff, params, world)
 	if Managers.state.network.is_server then
 		local navigation_extension = ScriptUnit.has_extension(unit, "ai_navigation_system")
@@ -500,13 +490,12 @@ end)
 mod_api.insert_buff_template("tb_flat_wall_enemy_slow", {
 	apply_buff_func = "tb_apply_flat_wall_enemy_slow",
 	remove_buff_func = "tb_remove_flat_wall_enemy_slow",
-	multiplier = TB_FLAT_WALL_ENEMY_SLOW_MULTIPLIER, -- direct factor, not a stacking_multiplier delta
-	duration = 10, -- runs its full course from first touch - refresh_durations deliberately omitted
+	multiplier = TB_FLAT_WALL_ENEMY_SLOW_MULTIPLIER, -- direct factor
+	duration = 10, -- not refreshed on purpose
 	max_stacks = 1,
 })
--- (2) charges/lunges bypass the navbot and set velocity directly via locomotion_extension:set_wanted_velocity,
--- so scale it there too. Two parallel extension implementations exist (Lua vs engine-optimized); hook both.
--- Confirmed normal navbot movement never calls set_wanted_velocity, so no double-application between (1)/(2).
+-- (2) charges/lunges, which set velocity directly (normal movement never does, so no double slow).
+-- Lua and engine-optimized extensions both need the hook.
 local function tb_scale_velocity_if_slowed(unit, wanted_velocity)
 	local buff_extension = ScriptUnit.has_extension(unit, "buff_system")
 
@@ -523,7 +512,7 @@ mod:hook(AILocomotionExtensionC, "set_wanted_velocity", function (func, self, wa
 	func(self, tb_scale_velocity_if_slowed(self._unit, wanted_velocity))
 end)
 
--- Cosmetic marker buff: shows Ironbark's own talent icon while flat-wall mode is toggled on.
+-- Icon shown while flat-wall mode is on
 mod_api.insert_buff_template("tb_flat_wall_mode_active", {
 	icon = "kerillian_thornsister_healing_wall",
 	max_stacks = 1,
@@ -537,8 +526,7 @@ local function tb_remove_buff_type(buff_extension, buff_name)
 		end
 	end
 end
--- Toggle (not hold) via action_three, edge-detected so holding it doesn't rapid-fire the toggle. State lives
--- on owner_unit (not self) so it persists across separate casts rather than resetting each time.
+-- Edge-detected toggle, stored per owner_unit so it persists across casts
 local tb_flat_wall_toggle_state = setmetatable({}, { __mode = "k" })
 mod:hook_safe(ActionCareerWEThornsisterTargetWall, "_update_targeting", function (self)
 	if self.is_bot then
@@ -578,7 +566,7 @@ mod:hook_safe(ActionCareerWEThornsisterTargetWall, "_update_targeting", function
 	self._tb_action_three_was_held = action_three_held
 	self._wall_tilt_angle = tb_flat_wall_toggle_state[owner_unit] and math.pi / 2 or 0
 end)
--- Carry the tilt angle through the action chain to spawn_func.
+-- Carry the tilt angle to spawn_func
 mod:hook(ActionCareerWEThornsisterTargetWall, "finish", function (func, self, reason, data)
 	local targeting_data = func(self, reason, data)
 
@@ -586,19 +574,15 @@ mod:hook(ActionCareerWEThornsisterTargetWall, "finish", function (func, self, re
 		targeting_data.wall_tilt_angle = self._wall_tilt_angle or 0
 	end
 
-	-- Left click while aiming chains into another targeting sub-action (thorn_wall_target_flip / _flip_back),
-	-- which also finishes this one - keep the toggle across that, since the ult is still being aimed.
+	-- Keep the toggle when chaining into another targeting sub-action (still aiming)
 	local next_action_settings = data and data.new_action_settings
 
 	if next_action_settings and next_action_settings.kind == "career_we_thornsister_target_wall" then
 		return targeting_data
 	end
 
-	-- Otherwise reset: finish() is the one guaranteed exit point for this action, cast or not. Vanilla's
-	-- targeting_data is non-nil whenever a valid target was ever found, even if the actual interrupting action
-	-- turns out not to be the fire action (e.g. cancelling via a weapon swap after aiming at a valid spot) - so
-	-- branching on it here would miss that case. Safe to do here: a genuine cast's angle was already
-	-- copied onto targeting_data above, as a plain number disconnected from this table from this point on.
+	-- Otherwise reset here, the one guaranteed exit (targeting_data can be non-nil without a cast).
+	-- A real cast already copied the angle above.
 	local owner_unit = self.owner_unit
 
 	tb_flat_wall_toggle_state[owner_unit] = nil
@@ -617,15 +601,14 @@ mod:hook(ActionCareerWEThornsisterWall, "client_owner_start_action", function (f
 
 	self._wall_tilt_angle = wall_tilt_angle
 
-	-- Radiant Inheritance: a regular Thornwake only procs it as Blackvenom Thicket or a Thornbed (see that section)
+	-- Radiant Inheritance: flag qualifying casts
 	tb_radiant_regular_ult_qualifies[owner_unit] = wall_tilt_angle > 0 or self.talent_extension:has_talent("kerillian_thorn_sister_debuff_wall") or nil
 
 	func(self, new_action, t, chain_action_data, power_level, action_init_data)
 
 	tb_radiant_regular_ult_qualifies[owner_unit] = nil
 end)
--- Fold the tilt into wall_rotation here so it survives request_spawn_template_unit's RPC to the server - a
--- plain Lua variable doesn't, since spawn_func runs later from the RPC handler, not synchronously inside this.
+-- Tilt wall_rotation here so it survives the spawn RPC to the server
 mod:hook(ActionCareerWEThornsisterWall, "_spawn_wall", function (func, self, num_segments, segments, wall_rotation)
 	local should_tilt = self.talent_extension:has_talent("kerillian_thorn_sister_tanky_wall")
 	local tilt_angle = should_tilt and self._wall_tilt_angle or 0
@@ -646,11 +629,8 @@ SpawnUnitTemplates.thornsister_thorn_wall_unit = {
 		local wall_index = state_int
 		local despawn_sound_event = "career_ability_kerillian_sister_wall_disappear"
 		local life_time = 6
-		-- forward.z is ~0 for an untilted wall_rotation and ~±1 for a flat (pi/2-tilted) one. Coarse threshold on
-		-- purpose: when a client casts, the rotation arrives via rpc_request_spawn_template_unit with network
-		-- compression, so an upright wall's forward.z is only approximately 0 - a tight epsilon misread it as flat.
-		-- Also gates the nav-tag volume below, which is rotation-independent and would otherwise still block
-		-- AI pathing through a flat wall regardless of the mesh/collision itself being tilted.
+		-- forward.z is ~0 upright, ~±1 flat. Coarse threshold: network compression makes client casts inexact.
+		-- Also disables the nav-tag volume, which would block AI regardless of the tilt.
 		local is_tilted = math.abs(Quaternion.forward(rotation).z) > 0.5
 		local area_damage_params = {
 			aoe_dot_damage = 0,
@@ -709,9 +689,7 @@ SpawnUnitTemplates.thornsister_thorn_wall_unit = {
 				hit_reaction_template = "level_object"
 			}
 		}
-		-- Baked directly into the spawn call, not set afterward via Unit.set_local_rotation: clients rebuild
-		-- their own copy of the unit from a network snapshot captured at spawn time, so a large post-spawn
-		-- rotation change wouldn't reliably reach them.
+		-- Set at spawn: clients wouldn't reliably get a large rotation change afterwards
 		local random_spin = Quaternion(Vector3.up(), math.random() * 2 * math.pi - math.pi)
 		local final_rotation = is_tilted and Quaternion.multiply(rotation, random_spin) or random_spin
 		local wall_unit = Managers.state.unit_spawner:spawn_network_unit(UNIT_NAME, UNIT_TEMPLATE_NAME, extension_init_data, position, final_rotation)
@@ -737,17 +715,12 @@ SpawnUnitTemplates.thornsister_thorn_wall_unit = {
 }
 mod_api.insert_text("kerillian_thorn_sister_tanky_wall_desc_2", "Increase the width of the Thorn Wall and duration to 10 seconds.\n\nWeapon special: Toggles Thornbed, slowing enemies inside by 50%% for 10 seconds and applying Blackvenom to them.")
 
--- Registered last on purpose: piggybacks on the wall's own per-tick area-effect (which already slows nearby
--- allies) to also slow nearby enemies, for segments tracked as flat above. If registering a hook on this
--- particular table (AreaDamageTemplates.templates[name], not AreaDamageTemplates[name] directly) ever breaks,
--- keeping it last means that failure can't silently prevent the rest of this section from loading.
+-- Slows/poisons enemies in flat walls via the wall's per-tick update. Kept last so failing hook can't stop rest of section loading.
 local tb_flat_wall_last_check_t = setmetatable({}, { __mode = "k" })
-local TB_FLAT_WALL_CHECK_INTERVAL = 0.1 -- fixed interval; per-frame scanning got expensive with many enemies nearby
-local TB_FLAT_WALL_ENEMY_SLOW_RADIUS = 0.5 -- kept separate from the 0.3 "radius" param (ally-slow/nav-tag)
+local TB_FLAT_WALL_CHECK_INTERVAL = 0.1 -- per-frame was too expensive
+local TB_FLAT_WALL_ENEMY_SLOW_RADIUS = 0.5 -- separate from the "radius" param
 
--- Enemies in a Thornbed are also poisoned with the caster's Blackvenom (full debuff on every enemy, like Blackvenom
--- Thicket; both stacks with Recursive Toxin), refreshed while they stay in it. Shared per-enemy throttle so
--- standing across several segments doesn't reapply it more often. Plain server add_buff, like the wall's poison.
+-- Thornbed poison: full debuff on every enemy, both stacks with Recursive Toxin. Throttled per enemy.
 local TB_FLAT_WALL_POISON_INTERVAL = 0.5
 local tb_flat_wall_poison_next_t = setmetatable({}, { __mode = "k" })
 local tb_flat_wall_poison_params = {}
@@ -805,7 +778,7 @@ mod:hook(AreaDamageTemplates.templates.we_thornsister_thorn_wall.client, "update
 		return
 	end
 
-	-- Poison needs a living caster (power level, damage attribution); the slow doesn't.
+	-- Poison needs a living caster, the slow doesn't
 	local poison
 
 	if ALIVE[source_unit] then
@@ -820,7 +793,7 @@ mod:hook(AreaDamageTemplates.templates.we_thornsister_thorn_wall.client, "update
 		local unit_position = POSITION_LOOKUP[enemy_unit]
 
 		if unit_position then
-			-- horizontal-only, so terrain height differences between the wall and an enemy's feet don't matter
+			-- horizontal only, ignores terrain height
 			local distance = Vector3.distance_squared(Vector3.flat(unit_position), Vector3.flat(area_damage_position))
 
 			if distance < TB_FLAT_WALL_ENEMY_SLOW_RADIUS * TB_FLAT_WALL_ENEMY_SLOW_RADIUS then
@@ -853,24 +826,121 @@ thorn_wall_push_data.stagger_impact[5] = stagger_types.medium
 --[[
 	Blackvenom Thicket
 ]]
---[[
-mod_api.update_talent("we_thornsister", 6, 3, {
-    buffs = {
-        "tb_blackvenom_cdr"
-    }
-})
-mod_api.insert_talent_buff_template("wood_elf", "tb_blackvenom_cdr", {
-	stat_buff = "activated_cooldown",
-	multiplier = -0.4,
-	max_stacks = 1
-})
-]]
-mod_api.insert_text("kerillian_thorn_sister_debuff_wall_desc_2", "Thornwake instead causes roots to burst from the ground, staggering enemies and applying Blackvenom to them.")
+mod_api.insert_text("kerillian_thorn_sister_debuff_wall_desc_2", "Thornwake instead causes roots to burst from the ground, stunning enemies for 4 seconds and applying Blackvenom to them.")
 
--- The wall's explosion reaches poison_dot via AreaDamageSystem -> DamageUtils.apply_dot (server-side). It's identified
--- by its damage profile, so Lingering Blackvenom's poison burst and melee poison are unaffected.
--- 1. With Recursive Toxin, one cast fills both Blackvenom stacks (vanilla: one stack per enemy per cast).
--- 2. The wall always applies the full damage taken debuff, to every enemy (see upgrade_poison_debuff_stacks).
+-- Stun (server): enemies hit, bosses and lords included, are held in vanilla's stagger state.
+-- If the explosion didn't stagger them, one is forced via AiUtils.stagger (skips immunity checks).
+-- Hooks BTStaggerAction.run rather than stagger_time, which some breeds overwrite.
+-- Climbing / in-vortex enemies (stagger_prohibited) aren't stunned.
+local BLACKVENOM_THICKET_EXPLOSIONS = {
+	we_thornsister_career_skill_explosive_wall_explosion = true,
+	we_thornsister_career_skill_explosive_wall_explosion_improved = true,
+}
+local BLACKVENOM_STUN_DURATION = 4
+local tb_blackvenom_stun_end_t = setmetatable({}, { __mode = "k" })
+
+-- Explosion stagger, else heavy. Empty anim tables (some boss types) would crash, so they don't count.
+local tb_forced_stagger_type_cache = {}
+local function tb_has_stagger_anims(stagger_anims, stagger_type)
+	local anims = stagger_anims and stagger_anims[stagger_type]
+	local fwd = anims and anims.fwd
+
+	return fwd ~= nil and #fwd > 0
+end
+local function tb_forced_stagger_type(breed_name)
+	local cached = tb_forced_stagger_type_cache[breed_name]
+
+	if cached == nil then
+		local breed_actions = BreedActions[breed_name]
+		local stagger_action = breed_actions and breed_actions.stagger
+		local stagger_anims = stagger_action and stagger_action.stagger_anims
+
+		if tb_has_stagger_anims(stagger_anims, stagger_types.explosion) then
+			cached = stagger_types.explosion
+		elseif tb_has_stagger_anims(stagger_anims, stagger_types.heavy) then
+			cached = stagger_types.heavy
+		else
+			cached = false
+		end
+
+		tb_forced_stagger_type_cache[breed_name] = cached
+	end
+
+	return cached
+end
+
+local function tb_blackvenom_stun(hit_unit, attacker_unit, hit_direction)
+	local blackboard = BLACKBOARDS[hit_unit]
+
+	if not blackboard or not ScriptUnit.has_extension(hit_unit, "ai_system") then
+		return
+	end
+
+	local breed = blackboard.breed
+
+	if not breed or breed.is_hero or not Managers.state.side:is_enemy(attacker_unit, hit_unit) then
+		return
+	end
+
+	local t = Managers.time:time("game")
+
+	tb_blackvenom_stun_end_t[hit_unit] = math.max(tb_blackvenom_stun_end_t[hit_unit] or 0, t + BLACKVENOM_STUN_DURATION)
+
+	-- Already staggered: the run hook holds it
+	if blackboard.stagger then
+		return
+	end
+
+	local stagger_type = tb_forced_stagger_type(breed.name)
+
+	if not stagger_type then
+		return
+	end
+
+	local stagger_direction = Vector3.flat(hit_direction)
+
+	if Vector3.length_squared(stagger_direction) < 0.0001 then
+		stagger_direction = Vector3.flat(POSITION_LOOKUP[hit_unit] - POSITION_LOOKUP[attacker_unit])
+	end
+
+	local stagger_length = 1
+	local stagger_duration = 1 -- run hook sets the real length
+	local always_stagger = true
+
+	AiUtils.stagger(hit_unit, blackboard, attacker_unit, Vector3.normalize(stagger_direction), stagger_length, stagger_type, stagger_duration, nil, t, 1, always_stagger, false)
+end
+
+mod:hook(AreaDamageSystem, "_damage_unit", function (func, self, aoe_damage_data)
+	-- Read before func: the ring buffer entry gets reused
+	local hit_unit = aoe_damage_data.hit_unit
+	local attacker_unit = aoe_damage_data.attacker_unit
+	local is_blackvenom = BLACKVENOM_THICKET_EXPLOSIONS[aoe_damage_data.explosion_template_name]
+	local hit_direction = is_blackvenom and aoe_damage_data.hit_direction:unbox()
+
+	func(self, aoe_damage_data)
+
+	if is_blackvenom and self.is_server and HEALTH_ALIVE[hit_unit] and ALIVE[attacker_unit] then
+		tb_blackvenom_stun(hit_unit, attacker_unit, hit_direction)
+	end
+end)
+
+mod:hook(BTStaggerAction, "run", function (func, self, unit, blackboard, t, dt)
+	local result, evaluate = func(self, unit, blackboard, t, dt)
+	local stun_end_t = tb_blackvenom_stun_end_t[unit]
+
+	if stun_end_t then
+		if t < stun_end_t then
+			return "running", evaluate
+		end
+
+		tb_blackvenom_stun_end_t[unit] = nil
+	end
+
+	return result, evaluate
+end)
+
+-- Identified by damage profile, so Lingering Blackvenom and melee poison are unaffected.
+-- Recursive Toxin fills both stacks in one cast, and every enemy gets the full damage taken debuff.
 local BLACKVENOM_THICKET_DAMAGE_PROFILE = "thorn_wall_explosion_improved_damage"
 
 mod:hook(Dots, "poison_dot", function (func, dot_template_name, damage_profile, target_index, power_level, target_unit, ...)
