@@ -2,7 +2,7 @@ local mod = get_mod("TourneyBalance")
 local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/01_es_mercenary") -- ok
-mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/02_es_huntsman") -- ok
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/02_es_huntsman") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/03_es_knight") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/04_es_questingknight") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/05_dr_ranger") -- ok
@@ -20,9 +20,9 @@ mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/16_wh_priest") --
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/17_bw_adept") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/18_bw_scholar") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/19_bw_unchained") -- ok
-mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer") -- ok
-mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_charge")
-mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_desummon")
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer") -- ok
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_charge")
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_desummon")
 
 --[[
 	Timed Block Long

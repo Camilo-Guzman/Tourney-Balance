@@ -10,9 +10,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Ult blast radius buffed to 4 (from 3) for all ults.
 
 		### Passives
-		**Protective Presence**
-		- Aura radius increased to 10 (from 5).
-
 		**CDR on Damage Taken**
 		- Reduced ult cooldown gain on damage taken to 0.35 (from 0.5).
 
@@ -27,11 +24,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Removes range limit for Protective Presence
 		- Increased block cost reduction to 30% (from 20%)
 
-		**That's Bloody Teamwork!**
-		- Range increased to 10 (from 5).
-
 		**Comrades in Arms**
-		- Range increased to 10 (from 5).
 		- Closest player mode (green outline).
 		- Guard select team mate mode (green outline with number).
 		- If the selected team mate leaves the range, the closest ally is guarded instead (red outline with number) until they return.
@@ -93,19 +86,6 @@ mod_api.update_talent_buff_template("empire_soldier", "markus_knight_ability_coo
 })
 
 --[[
-	Protective Presence
-]]
--- Increase aura range - Repeat for all lvl 20 talents, because game creates snapshot of original values at load time
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_passive", {
-	range = 15 -- 5
-})
--- Nerf of aura damage reduction - Repeat for all lvl 20 talents, because game creates snapshot of original values at load time
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_passive_defence_aura", {
-	multiplier = -0.15
-})
-mod_api.insert_text("career_passive_desc_es_2a_2", "Aura that reduces damage taken by 15%")
-
---[[
 	Rock of Reikland - global passive
 ]]
 local ROCK_OF_REIKLAND_BUFF = "tb_markus_knight_rock_of_reikland_buff"
@@ -137,25 +117,6 @@ mod_api.update_talent("es_knight", 4, 1, {
 	description_values = {},
 })
 mod_api.insert_text("tb_markus_knight_rock_of_reikland_desc", "Protective Presence is always active and grants 30% block cost reduction.")
-
---[[
-	That's Bloody Teamwork - Adjustment from Passive
-]]
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_damage_taken_ally_proximity", {
-	buff_to_add = "markus_knight_damage_taken_ally_proximity_buff",
-	range = 10, -- 5
-	update_func = "activate_party_buff_stacks_on_ally_proximity",
-	chunk_size = 1,
-	max_stacks = 3,
-	remove_buff_func = "remove_party_buff_stacks"
-})
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_damage_taken_ally_proximity_buff", {
-	multiplier = -0.05 -- -0.05
-})
-mod_api.update_talent("es_knight", 4, 2, { -- update description
-	description_values = {},
-})
-mod_api.insert_text("markus_knight_damage_taken_ally_proximity_desc_2", "Increases damage reduction from Protective Presence by 5% for each ally nearby.")
 
 --[[
 	Comrades in Arms - Adjustment from Passive

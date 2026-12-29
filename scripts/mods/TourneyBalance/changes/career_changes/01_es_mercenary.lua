@@ -10,7 +10,7 @@ local is_local = require("scripts/mods/TourneyBalance/_api/shared_utils").is_loc
 		### Passives
 		**Paced Strikes**
 		- Paced Strikes applies to the team.
-		- Paced Strikes also grants Kruber (only) 10% damage reduction for 6 seconds.
+		- Paced Strikes also grants Kruber 10% damage reduction for 6 seconds.
 
 		### Talents
 		**Helborg's Tutelage**
@@ -30,7 +30,7 @@ local is_local = require("scripts/mods/TourneyBalance/_api/shared_utils").is_loc
 
 		**Black Market Supplies**
 		- Increased ammo bonus to 50% (from 30%).
-		- Additionally grants 30% increased reload speed.
+		- Additionally grants 50% increased reload speed.
 
 		**On Yer Feet, Mates!**
 		- Ultimate cooldown is instantly refunded when an ally is knocked down.
@@ -188,7 +188,7 @@ mod_api.update_talent_buff_template("empire_soldier", "markus_mercenary_max_ammo
 mod_api.insert_talent_buff_template("empire_soldier", "tb_markus_mercenary_reload_speed", {
 	stat_buff = "reload_speed",
 	max_stacks = 1,
-	multiplier = -0.3, -- 30% faster
+	multiplier = -0.5, -- 30% faster
 })
 mod_api.update_talent("es_mercenary", 5, 3, {
 	description_values = {},
@@ -197,7 +197,7 @@ mod_api.update_talent("es_mercenary", 5, 3, {
 		"tb_markus_mercenary_reload_speed",
 	},
 })
-mod_api.insert_text("markus_mercenary_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 30%.")
+mod_api.insert_text("markus_mercenary_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 50%.")
 
 --[[
 	On Yer Feet, Mates!
@@ -260,56 +260,6 @@ mod:add_career_update_function(function (self, unit, input, dt, context, t)
 		self:reduce_activated_ability_cooldown_percent(1)
 	end
 end)
---[[
--- Revive range increased to 20 (from 15). Revives ignore disabled status
-local ON_YER_FEET_VANILLA_RADIUS = 15
-local ON_YER_FEET_REVIVE_RADIUS = 15
-mod:hook_safe(CareerAbilityESMercenary, "_run_ability", function (self)
-	local owner_unit = self._owner_unit
-	local talent_extension = ScriptUnit.has_extension(owner_unit, "talent_system")
-
-	if not talent_extension or not talent_extension:has_talent("markus_mercenary_activated_ability_revive") then
-		return
-	end
-
-	local position = POSITION_LOOKUP[owner_unit]
-	local broadphase = Managers.state.entity:system("proximity_system").player_units_broadphase
-	local vanilla_units = FrameTable.alloc_table()
-	local nearby_units = FrameTable.alloc_table()
-
-	Broadphase.query(broadphase, position, ON_YER_FEET_VANILLA_RADIUS, vanilla_units)
-	Broadphase.query(broadphase, position, ON_YER_FEET_REVIVE_RADIUS, nearby_units)
-
-	local already_handled = FrameTable.alloc_table()
-
-	for _, unit in pairs(vanilla_units) do
-		already_handled[unit] = true
-	end
-
-	local side_manager = Managers.state.side
-	local network_manager = self._network_manager
-	local network_transmit = network_manager.network_transmit
-	local owner_unit_go_id = network_manager:unit_game_object_id(owner_unit)
-
-	for _, friendly_unit in pairs(nearby_units) do
-		local status_extension = not side_manager:is_enemy(owner_unit, friendly_unit) and ScriptUnit.has_extension(friendly_unit, "status_system")
-
-		if status_extension and status_extension:is_knocked_down() and not status_extension:is_grabbed_by_tentacle() and not status_extension:is_grabbed_by_chaos_spawn() then
-			local is_free = status_extension:is_available_for_career_revive()
-
-			-- Free allies within 15 were already revived by vanilla
-			if not is_free or not already_handled[friendly_unit] then
-				network_transmit:send_rpc_server("rpc_request_revive", network_manager:unit_game_object_id(friendly_unit), owner_unit_go_id)
-
-				-- No get-up animation while still pinned or grabbed
-				if is_free then
-					CharacterStateHelper.play_animation_event(friendly_unit, "revive_complete")
-				end
-			end
-		end
-	end
-end)
-]]
 mod_api.insert_text("markus_mercenary_activated_ability_revive_desc", "Morale Boost also revives knocked down allies within 20 metres. Resets cooldown on Moral Boost when an ally is knocked down.")
 
 
