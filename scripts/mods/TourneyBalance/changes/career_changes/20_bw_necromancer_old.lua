@@ -5,9 +5,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 	$BEGIN_TB
 		---
 		## Necromancer
-		### Career Ability
-		- Reduced stagger from regular ult to 0 (from 1). Excludes Barrow Blades ult, which has improved stagger.
-
 		### Talents
 		**Death Ascendant**
 		- Changed buff to ranged weapon damage (from ranged power).
@@ -25,12 +22,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 	$END_TB
 ]]
 --[[
-	Ultimate
-]]
--- Remove stagger from ult
-DamageProfileTemplates.sienna_necromancer_ability_stagger.default_target.power_distribution.impact = 0 -- 1
-
---[[
 
 	Talents
 
@@ -40,6 +31,15 @@ DamageProfileTemplates.sienna_necromancer_ability_stagger.default_target.power_d
 ]]
 mod_api.update_talent_buff_template("bright_wizard", "sienna_necromancer_2_2_buff", {
     stat_buff = "increased_weapon_damage_ranged" -- "power_level_ranged"
+})
+-- Ranged weapon damage is calculated on the server, but spells are only cast on the owner's client: sync the stacks
+mod_api.insert_proc_function("tb_death_ascendant_add_stack", function (owner_unit, buff, params)
+	if ALIVE[owner_unit] then
+		Managers.state.entity:system("buff_system"):add_buff_synced(owner_unit, buff.template.buff_to_add, BuffSyncType.LocalAndServer)
+	end
+end)
+mod_api.update_talent_buff_template("bright_wizard", "sienna_necromancer_2_2", {
+	buff_func = "tb_death_ascendant_add_stack", -- "add_buff_local"
 })
 mod_api.update_talent("bw_necromancer", 2, 2, {
     description = "sienna_necromancer_2_2_desc",

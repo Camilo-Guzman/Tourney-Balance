@@ -12,9 +12,6 @@ local reduce_cooldown_percent_on_owner = require("scripts/mods/TourneyBalance/_a
 
 		### Passives
 		**Blood Magic**
-		- Weakened Abandon is passive: at high overcharge, health is drained into ult cooldown (can be lethal).
-		- Drains 6% max health per 0.25s for 10% ult cooldown, 60% of max health for a full ult.
-		- Only grants ult cooldown when health is actually lost (none while invulnerable, e.g. inside Warrior Priest's bubble).
 		- The overcharge explosion deals no friendly fire.
 
 		### Talents
@@ -31,12 +28,6 @@ local reduce_cooldown_percent_on_owner = require("scripts/mods/TourneyBalance/_a
 		**Natural Talent**
 		- Increased overcharge reduction to 20% (from 10%).
 
-		**Fuel for the Fire**
-		- Reduced power per stack to 3% (from 5%).
-
-		**Bomb Balm**
-		- Reduced temporary health restored to allies to 15 (from 30).
-
 	$END_TB
 ]]
 
@@ -45,111 +36,6 @@ local reduce_cooldown_percent_on_owner = require("scripts/mods/TourneyBalance/_a
 	Passives
 
 ]]
---[[
-	Abandon (passive, vanilla talent effect)
-]]
--- Vanilla Abandon as part of the passive: at high overcharge, drains 6% max health per 0.25s into 10% ult cooldown (60% of max health for a full ult)
--- (lethal). Overcharging explodes as in vanilla. The Abandon talent drains the same way, but 5% per tick (50% for a full ult).
-local ABANDON_TALENT = "sienna_unchained_health_to_ult" -- row 5 col 2, vanilla Abandon's slot
-
-local function tb_has_abandon(unit)
-	local talent_extension = ScriptUnit.has_extension(unit, "talent_system")
-
-	return talent_extension and talent_extension:has_talent(ABANDON_TALENT) or false
-end
-
-local ABANDON_TICK_INTERVAL = 0.25
-local ABANDON_MAX_HEALTH_COST = 0.06 -- of max health, per tick (0.05)
-local ABANDON_TALENT_MAX_HEALTH_COST = 0.05 -- of max health, per tick, as in vanilla
-local ABANDON_COOLDOWN = 0.1 -- of ult, per tick
-
--- Vanilla activate_buff_stacks_based_on_overcharge_chunks (owner side), but the drain stack is synced to the server,
--- where health is
-mod_api.insert_buff_function("tb_abandon_activate_stacks", function (unit, buff, params)
-	local owner_player = Managers.player:owner(unit)
-
-	if not owner_player or owner_player.remote then
-		return
-	end
-
-	local buff_extension = ScriptUnit.extension(unit, "buff_system")
-	local template = buff.template
-	local buff_to_add = template.buff_to_add
-	local overcharge = ScriptUnit.extension(unit, "overcharge_system"):current_overcharge_status()
-	local num_chunks = math.min(math.floor(overcharge / template.chunk_size), template.max_stacks)
-
-	local stack_ids = buff.stack_ids
-
-	if not stack_ids then
-		stack_ids = {}
-		buff.stack_ids = stack_ids
-	end
-
-	local num_buff_stacks = buff_extension:num_buff_type(buff_to_add)
-
-	if num_buff_stacks < num_chunks then
-		local buff_system = Managers.state.entity:system("buff_system")
-
-		for i = 1, num_chunks - num_buff_stacks do
-			stack_ids[#stack_ids + 1] = buff_system:add_buff_synced(unit, buff_to_add, BuffSyncType.LocalAndServer)
-		end
-	elseif num_chunks < num_buff_stacks then
-		for i = 1, num_buff_stacks - num_chunks do
-			buff_extension:remove_buff(table.remove(stack_ids, 1))
-		end
-	end
-end)
-mod_api.update_talent_buff_template("bright_wizard", "sienna_unchained_health_to_ult", {
-	update_func = "tb_abandon_activate_stacks", -- "activate_buff_stacks_based_on_overcharge_chunks"
-})
-
--- Vanilla sienna_unchained_health_to_cooldown_update, moved to the server: cooldown only for health actually lost
--- (none while invulnerable, e.g. Warrior Priest's bubble)
-mod_api.insert_buff_function("tb_abandon_health_to_cooldown_update", function (unit, buff, params)
-	if not Managers.state.network.is_server or not HEALTH_ALIVE[unit] then
-		return
-	end
-
-	local t = params.t
-
-	if buff.timer and t < buff.timer then
-		return
-	end
-
-	buff.timer = t + ABANDON_TICK_INTERVAL
-
-	local career_extension = ScriptUnit.has_extension(unit, "career_system")
-	local health_extension = ScriptUnit.has_extension(unit, "health_system")
-
-	if not career_extension or not health_extension or career_extension:current_ability_cooldown_percentage() <= 0 then
-		return
-	end
-
-	local health_before = health_extension:current_health()
-	-- Abandon talent is the vanilla cost, the passive alone costs more
-	local cost = buff.tb_max_health_cost
-
-	if not cost then
-		cost = tb_has_abandon(unit) and ABANDON_TALENT_MAX_HEALTH_COST or ABANDON_MAX_HEALTH_COST
-		buff.tb_max_health_cost = cost
-	end
-
-	local damage = health_extension:get_max_health() * cost
-
-	DamageUtils.add_damage_network(unit, unit, damage, "torso", "life_tap", nil, Vector3(0, 0, 0), "life_tap", nil, unit, nil, nil, nil, nil, nil, nil, nil, nil, 1)
-
-	if health_extension:current_health() < health_before then
-		reduce_cooldown_percent_on_owner(unit, ABANDON_COOLDOWN)
-	end
-end)
-mod_api.update_talent_buff_template("bright_wizard", "sienna_unchained_health_to_cooldown_buff", {
-	update_func = "tb_abandon_health_to_cooldown_update", -- "sienna_unchained_health_to_cooldown_update"
-})
-mod_api.insert_career_passives("bw_3", {
-	"sienna_unchained_health_to_ult",
-})
-mod_api.insert_text("career_passive_desc_bw_3a", "50% damage taken transferred to Overcharge. When overcharging, Sienna drains 6% health for 10% cooldown reduction every 0.25 seconds.")
-
 -- No friendly fire from Unchained's overcharge explosion or Living Bomb.
 local TB_UNCHAINED_NO_FRIENDLY_FIRE_SOURCES = {
 	overcharge = true,
@@ -325,11 +211,6 @@ mod_api.update_talent("bw_unchained", 5, 1, { -- update description
 })
 
 --[[
-	Abandon (talent)
-]]
-mod_api.insert_text("sienna_unchained_health_to_ult_desc", "When overcharging, Sienna drains 5% health for 10% cooldown reduction every 0.25 seconds.")
-
---[[
 	Natural Talent
 ]]
 mod_api.update_talent_buff_template("bright_wizard", "sienna_unchained_reduced_overcharge", {
@@ -344,39 +225,4 @@ mod_api.update_talent("bw_unchained", 5, 3, { -- update description
 	},
 })
 
---[[
-	Fuel for the Fire
-]]
-mod_api.update_talent_buff_template("bright_wizard", "sienna_unchained_activated_ability_power_on_enemies_hit_buff", {
-	multiplier = 0.03, -- 0.05
-})
-mod_api.update_talent("bw_unchained", 6, 1, { -- update description
-	description_values = {
-		{
-			value_type = "percent",
-			value = 0.03, -- buff_tweak_data.sienna_unchained_activated_ability_power_on_enemies_hit_buff.multiplier
-		},
-		{
-			value = 15, -- buff_tweak_data.sienna_unchained_activated_ability_power_on_enemies_hit_buff.duration
-		},
-		{
-			value = 5, -- buff_tweak_data.sienna_unchained_activated_ability_power_on_enemies_hit_buff.max_stacks
-		},
-	},
-})
-
---[[
-	Bomb Balm
-]]
--- Temp health restored to everyone in range on Living Bomb, read through TalentUtils.get_talent_attribute
-mod_api.update_talent("bw_unchained", 6, 3, {
-	description_values = {
-		{
-			value = 15, -- 30
-		},
-	},
-	attributes = {
-		heal_amount = 15, -- 30
-	},
-})
 

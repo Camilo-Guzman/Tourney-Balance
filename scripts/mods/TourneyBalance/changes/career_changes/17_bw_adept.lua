@@ -11,10 +11,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Increased time between DOT damages to 0.75s (from 0.25).
 
 		### Talents
-		**Famished Flames**
-		- Increased burn damage increase to 150% (from 100%).
-		- Increased non-burn damage decreaseto 30% (from 15%).
-
 		**Lingering Flames**
 		- Added burn damage reduction 67%.
 
@@ -27,6 +23,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 
 		**Immersive Immolation**
 		- Decreased required targets for attack speed to 1 (from 4).
+		- Only increases melee attack speed (from all attack speed).
 	$END_TB
 ]]
 
@@ -64,6 +61,7 @@ mod_api.insert_talent_buff_template("bright_wizard", "battle_wizard_lingering_re
     multiplier = -0.67,
 })
 mod_api.update_talent("bw_adept", 2, 3, {
+    buffer = "server", -- burn damage is calculated on the server (vanilla has no buffer, so owner client only)
     buffs = {
         "battle_wizard_lingering_reduced_dot_damage"
     },
@@ -118,18 +116,8 @@ mod_api.update_talent_buff_template("bright_wizard", "sienna_adept_attack_speed_
     required_targets = 1 -- 4
 })
 mod_api.update_talent("bw_adept", 5, 3, {
-    description_values = {
-        {
-            value = 1, --buff_tweak_data.sienna_adept_attack_speed_on_enemies_hit.required_targets,
-        },
-        {
-            value_type = "percent",
-            value = 0.15, --buff_tweak_data.sienna_adept_attack_speed_on_enemies_hit_buff.multiplier,
-        },
-        {
-            value = 5, --buff_tweak_data.sienna_adept_attack_speed_on_enemies_hit_buff.duration,
-        },
-    },
+    description_values = {},
 })
+mod_api.insert_text("sienna_adept_attack_speed_on_enemies_hit_desc", "Hitting 1 or more enemies with one attack grants 15.0% increased melee attack speed for 5 seconds.")
 
 
