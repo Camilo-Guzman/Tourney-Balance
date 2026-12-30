@@ -42,9 +42,9 @@ local random_utils = require("scripts/mods/TourneyBalance/_api/random_utils")
 		- Added 30% cooldown reduction.
 
 		**Ranger's Parting Gift**
-		- Free bomb buff can stack 2 times.
 		- Free bomb only applies to engineer bombs.
-		- Added pseudo-random 6% chance to drop engineer bombs with every Survivalist drop (bag size 100 with 6 winning tickets).
+		- The free engineer bomb stuns all enemies hit for 5 seconds (held in stagger, unable to act).
+		- Added pseudo-random 8% chance to drop engineer bombs with every Survivalist drop (bag size 50 with 4 winning tickets).
 	$END_TB
 ]]
 
@@ -87,8 +87,8 @@ mod_api.insert_proc_function("bardin_ranger_scavenge_proc", function (owner_unit
 			local raycast_down = true
 			local pickup_system = Managers.state.entity:system("pickup_system")
 
-			-- Ranger's Parting Gift: 6% chance for engineer bomb
-			if talent_extension:has_talent("bardin_ranger_ability_free_grenade") and random_utils.roll_virtual_bag(bomb_bag_state, 100, 6) then
+			-- Ranger's Parting Gift: 8% chance for engineer bomb
+			if talent_extension:has_talent("bardin_ranger_ability_free_grenade") and random_utils.roll_virtual_bag(bomb_bag_state, 50, 4) then
 				pickup_system:buff_spawn_pickup("engineer_grenade_t1", player_pos, raycast_down)
 			elseif talent_extension:has_talent("bardin_ranger_passive_spawn_potions_or_bombs") then
 				-- 6% chance for random potion
@@ -428,52 +428,75 @@ mod_api.insert_text("bardin_ranger_activated_ability_stealth_outside_of_smoke_de
 --[[
 	Ranger's Parting Gift
 ]]
--- Each Disengage adds a stack. Every stack procs on the same grenade use (and remove_on_proc would drop them all),
--- so only the first one in a trigger succeeds: trigger_procs passes the same params table to all of them.
-mod_api.insert_proc_function("tb_ranger_free_grenade_consume_one_stack", function (owner_unit, buff, params)
-	if params.tb_free_grenade_consumed then
-		return false
-	end
-
-	params.tb_free_grenade_consumed = true
-
-	return true
+-- Only a free engineer bomb consumes the buff
+local is_throwing_free_bomb = false -- only true during that throw, see the fire_charged_projectile hook below
+mod_api.insert_proc_function("tb_ranger_consume_free_bomb", function (owner_unit, buff, params)
+	return is_throwing_free_bomb
 end)
 -- Remove free grenade perk
 mod_api.update_talent_buff_template("dwarf_ranger", "bardin_ranger_ability_free_grenade_buff", {
 	perks = {},
-	max_stacks = 2, -- 1
-	buff_func = "tb_ranger_free_grenade_consume_one_stack",
+	buff_func = "tb_ranger_consume_free_bomb",
 })
+
+local TB_FREE_BOMB_EXPLOSION = "tb_engineer_grenade_free"
+local TB_FREE_BOMB_SUB_ACTION = "tb_throw_free"
+local TB_FREE_BOMB_STUN_DURATION = 5
+
+local free_bomb_explosion = table.clone(ExplosionTemplates.engineer_grenade)
+free_bomb_explosion.name = TB_FREE_BOMB_EXPLOSION
+ExplosionTemplates[TB_FREE_BOMB_EXPLOSION] = free_bomb_explosion
+
+-- projectile_info stays shared with throw, dr_engineer_bomb.lua changes its model in place
+local engineer_bomb_actions = Weapons.engineer_grenade_t1.actions.action_one
+local free_throw_action = table.shallow_copy(engineer_bomb_actions.throw)
+free_throw_action.impact_data = table.shallow_copy(free_throw_action.impact_data)
+free_throw_action.impact_data.aoe = free_bomb_explosion
+free_throw_action.timed_data = table.shallow_copy(free_throw_action.timed_data)
+free_throw_action.timed_data.aoe = free_bomb_explosion
+engineer_bomb_actions[TB_FREE_BOMB_SUB_ACTION] = free_throw_action
+
+-- NetworkLookup tables error on a missing key, so check with rawget
+local function add_network_lookup(lookup, name)
+	if not rawget(lookup, name) then
+		local index = #lookup + 1
+
+		lookup[index] = name
+		lookup[name] = index
+	end
+end
+add_network_lookup(NetworkLookup.explosion_templates, TB_FREE_BOMB_EXPLOSION)
+add_network_lookup(NetworkLookup.sub_actions, TB_FREE_BOMB_SUB_ACTION)
+
+-- Stun every enemy hit (shared hooks in TourneyBalance.lua)
+mod:add_explosion_stun(TB_FREE_BOMB_EXPLOSION, TB_FREE_BOMB_STUN_DURATION)
+
 -- Free engineer grenade
 mod:hook(ActionChargedProjectileUtility, "fire_charged_projectile", function (func, projectile_context, ...)
-	if not (projectile_context.is_grenade and not projectile_context.grenade_thrown) then
-		return func(projectile_context, ...)
-	end
-
 	local buff_extension = projectile_context.buff_extension
-
-	if not buff_extension:has_buff_type("bardin_ranger_ability_free_grenade_buff") then
-		return func(projectile_context, ...)
-	end
+	local is_first_throw = projectile_context.is_grenade and not projectile_context.grenade_thrown
 
 	-- item_name is the ItemMasterList key ("grenade_engineer")
 	-- not the pickup/weapon template name ("engineer_grenade_t1")
-	local is_engineer_bomb = projectile_context.item_name == "grenade_engineer"
+	if not (is_first_throw and projectile_context.item_name == "grenade_engineer" and buff_extension:has_buff_type("bardin_ranger_ability_free_grenade_buff")) then
+		return func(projectile_context, ...)
+	end
+
+	-- Kept on the context, so extra bombs from the same throw stun too
+	projectile_context.action_data = free_throw_action
+
 	local real_has_buff_perk = buff_extension.has_buff_perk
 
 	buff_extension.has_buff_perk = function (self, perk_name)
-		if perk_name == "free_grenade" and is_engineer_bomb then
-			return true
-		end
-
-		return real_has_buff_perk(self, perk_name)
+		return perk_name == "free_grenade" or real_has_buff_perk(self, perk_name)
 	end
 
-	-- Forwards errors in hooked function, and its return value (trigger_wield) - dropping
-	-- the latter was why the weapon never rewielded after a free throw.
+	-- Forwards errors in hooked function, and its return value (trigger_wield)
+	is_throwing_free_bomb = true
+
 	local ok, result = pcall(func, projectile_context, ...)
 
+	is_throwing_free_bomb = false
 	buff_extension.has_buff_perk = real_has_buff_perk
 
 	if not ok then
@@ -482,5 +505,5 @@ mod:hook(ActionChargedProjectileUtility, "fire_charged_projectile", function (fu
 
 	return result
 end)
--- 6% engineer bomb drop on Survivalist drops: see bardin_ranger_scavenge_proc above
-mod_api.insert_text("bardin_ranger_ability_free_grenade_desc", "Activating Disengage causes the next engineer bomb Bardin throws to not be consumed. Max 2 stacks. Survivalist gains a 6% chance to drop an engineer bomb.")
+-- 8% engineer bomb drop on Survivalist drops: see bardin_ranger_scavenge_proc above
+mod_api.insert_text("bardin_ranger_ability_free_grenade_desc", "Activating Disengage causes the next engineer bomb to not be consumed and stun all enemies hit for 5 seconds. Survivalist gains a 8% chance to drop an engineer bomb.")

@@ -9,8 +9,8 @@ local buff_perks = require("scripts/unit_extensions/default_player_unit/buffs/se
 		### Career Skill
 		**Steam-Assisted Crank Gun (Mk II)**
 		- The Crank Gun now always starts at full rotation speed. Previously this required Linked Compression Chamber.
-		- Shots fired while aiming with right click are now pinpoint accurate.
-		- Increased range where bullets dissappear to 100 (from 30) for all crank gun shots.
+		- Shots fired while aiming with right click are now very accurate (0.2 spread). Gromril-Plated Shots are pinpoint accurate while aiming.
+		- Increased range where bullets dissappear to 50 (from 30) for all crank gun shots.
 
 		### Talents
 		**Ingenious Ordnance**
@@ -22,8 +22,7 @@ local buff_perks = require("scripts/unit_extensions/default_player_unit/buffs/se
 
 		**Bombadier**
 		- Bardin starts the mission with 3 bombs (from 2).
-		- Explosive barrels Bardin sets off also explode like a regular bomb.
-		- Lamp oil Bardin sets off also explodes like an incendiary bomb.
+		- Bombs thrown by teammates now also have both regular and incendiary effect.
 
 		**Full Head of Steam**
 		- Build Pressure stacks now expire one at a time.
@@ -35,19 +34,19 @@ local buff_perks = require("scripts/unit_extensions/default_player_unit/buffs/se
 		- A damage reduction stack is no longer lost immediately, but 1s after taking damage.
 
 		**Combined Arms**
+		- Every 5 melee strikes fully reloads the ranged weapon (from the reserve) and vents all heat.
 		- The 10s also make non-explosive ranged attacks not use up ammo and venting overcharge deals no damage.
 
 		**Piston Power**
 		- The heavy attack also has infinite cleave.
-		- Losing a stamina shield from blocking an attack reduces the cooldown by 1s per shield.
+
+		**Gromril-Plated Shots**
+		* Uses handgun damage profile for armored/super-armored modifiers and power distribution near/far.
 
 		**Linked Compression Chamber**
-		- Still increases the Crank Gun's maximum fire rate by 30%.
-		- Reduces the Crank Gun's spin-up time before firing, and before the right click aim is ready, to 0.2s (from 0.5s).
+		- Added description Crank Gun's maximum fire rate increased by 30%.
+		- Additionally reduces Crank Gun's spin-up time by 60%, to 0.2s (from 0.5s).
 
-		**Innovative Ammo Hoppers**
-		- No longer increases the ability bar by 50%.
-		- The 4s after killing a special now also make guns consume no ammo from the clip and Drakefire weapons generate no heat. Explosive shots (the Trollhammer torpedo) are excluded.
 	$END_TB
 ]]
 
@@ -170,6 +169,7 @@ mod_api.update_talent("dr_engineer", 2, 3, {
 	description_values = {},
 })
 
+--[[
 -- Explosive barrels and lamp oil that Bardin last hit also go off like a thrown bomb: regular for barrels, incendiary
 -- for lamp oil. Both are created as if the bomb item was thrown, so they follow the usual bomb damage rules.
 local TB_BOMBADIER_BARREL_EXPLOSION = "grenade"
@@ -231,8 +231,40 @@ if lamp_oil_death_reaction and lamp_oil_death_reaction.unit then
 		return result
 	end)
 end
+--]]
 
-mod_api.insert_text("bardin_engineer_upgraded_grenades_desc_b", "Bardin starts the mission with 3 bombs. Bombs have both regular and incendiary effect. Explosive barrels and lamp oils set off by Bardin have regular bomb and incendiary bomb effect correspondingly.")
+mod_api.insert_text("bardin_engineer_upgraded_grenades_desc_b", "All bombs have both regular and incendiary effect. Bardin starts the mission with 3 bombs.")
+
+-- Vanilla only gives the double effect to the Bombadier's own bombs. Teammates' bombs get it as well while a
+-- Bombadier is alive on their side. Checked by talent, since the talent's buff only exists on its owner and the server.
+local function tb_team_has_bombadier(unit)
+	local side = Managers.state.side.side_by_unit[unit]
+	local player_units = side and side.PLAYER_AND_BOT_UNITS
+
+	for i = 1, player_units and #player_units or 0 do
+		local talent_extension = ScriptUnit.has_extension(player_units[i], "talent_system")
+
+		if talent_extension and talent_extension:has_talent(TB_BOMBADIER_TALENT) then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- Runs on every peer right after the projectile is set up, for both the thrower's projectile and its husk.
+local function tb_bombadier_upgrade_team_bomb(self)
+	local impact_data = self._impact_data
+
+	if impact_data and impact_data.grenade and tb_team_has_bombadier(self._owner_unit) then
+		impact_data = table.shallow_copy(impact_data)
+		impact_data.aoe = ExplosionUtils.get_template("frag_fire_grenade")
+		self._impact_data = impact_data
+	end
+end
+
+mod:hook_safe(PlayerProjectileUnitExtension, "extensions_ready", tb_bombadier_upgrade_team_bomb)
+mod:hook_safe(PlayerProjectileHuskExtension, "extensions_ready", tb_bombadier_upgrade_team_bomb)
 
 --[[
 	Full Head of Steam
@@ -367,7 +399,7 @@ mod_api.update_talent_buff_template("dwarf_ranger", "bardin_engineer_stacking_da
 mod_api.update_talent("dr_engineer", 5, 1, {
 	description_values = {},
 })
-mod_api.insert_text("bardin_engineer_stacking_damage_reduction_desc", "Every 5 seconds Bardin gains a stack of Damage Reduction. Stacks up to 5 times. Each stack reduces damage taken by 5%. Taking damage removes a stack after 2 seconds.")
+mod_api.insert_text("bardin_engineer_stacking_damage_reduction_desc", "Every 5 seconds Bardin gains a stack of Damage Reduction. Stacks up to 5 times. Each stack reduces damage taken by 5%. Taking damage removes a stack after 1 second.")
 
 --[[
 	Combined Arms
@@ -399,6 +431,44 @@ mod_api.update_talent_buff_template("dwarf_ranger", TB_COMBINED_ARMS_BUFF, {
 	remove_buff_func = "tb_combined_arms_no_vent_damage_remove",
 })
 
+-- Every 5th melee strike also fully reloads the ranged weapon (from the reserve) and vents all heat. This needs its own
+-- short buff next to the "next ranged attack" one, which is not applied again while it is still waiting for a shot.
+local TB_COMBINED_ARMS_REFILL_BUFF = "tb_combined_arms_refill"
+
+mod_api.insert_buff_function("tb_combined_arms_reload_and_vent", function (unit, buff, params, world)
+	local overcharge_extension = ScriptUnit.has_extension(unit, "overcharge_system")
+
+	if overcharge_extension then
+		overcharge_extension:remove_charge(overcharge_extension:get_overcharge_value())
+	end
+
+	local inventory_extension = ScriptUnit.has_extension(unit, "inventory_system")
+	local slot_data = inventory_extension and inventory_extension:get_slot_data("slot_ranged")
+
+	if not slot_data then
+		return
+	end
+
+	local right_unit, left_unit = slot_data.right_unit_1p, slot_data.left_unit_1p
+	local ammo_extension = right_unit and ScriptUnit.has_extension(right_unit, "ammo_system") or left_unit and ScriptUnit.has_extension(left_unit, "ammo_system")
+
+	if ammo_extension then
+		ammo_extension:instant_reload(false)
+	end
+end)
+mod_api.insert_buff_template(TB_COMBINED_ARMS_REFILL_BUFF, {
+	duration = 0.1,
+	apply_buff_func = "tb_combined_arms_reload_and_vent",
+})
+mod_api.update_talent_buff_template("dwarf_ranger", "bardin_engineer_melee_power_range_power_buff_counter", {
+	max_stack_data = {
+		buffs_to_add = {
+			"bardin_engineer_melee_power_range_power_starter",
+			TB_COMBINED_ARMS_REFILL_BUFF,
+		},
+	},
+})
+
 local function tb_is_explosive_action(weapon_unit)
 	local weapon_extension = ScriptUnit.has_extension(weapon_unit, "weapon_system")
 	local action = weapon_extension and weapon_extension.current_action_settings
@@ -407,11 +477,7 @@ local function tb_is_explosive_action(weapon_unit)
 	return impact_data and impact_data.aoe ~= nil
 end
 
--- Innovative Ammo Hoppers' buff after killing a special, which makes every non-explosive shot free too.
-local TB_HOPPERS_BUFF = "bardin_engineer_increased_ability_bar_buff"
-
--- Hoppers: the shot doesn't touch the clip. Combined Arms: the clip empties as usual, but the reserve ammo it would
--- use up on the reload is given back right away. Explosive shots (the Trollhammer torpedo) are left alone by both.
+-- Combined Arms: the clip empties as usual, but infinite reserve ammo, except explosive shots (Trollhammer torpedo).
 mod:hook(GenericAmmoUserExtension, "use_ammo", function (func, self, ...)
 	local shots_fired_before = self._shots_fired
 
@@ -421,12 +487,7 @@ mod:hook(GenericAmmoUserExtension, "use_ammo", function (func, self, ...)
 	local buff_extension = self.owner_buff_extension
 
 	if shots > 0 and self.slot_name == "slot_ranged" and buff_extension and not tb_is_explosive_action(self.unit) then
-		if buff_extension:has_buff_type(TB_HOPPERS_BUFF) then
-			-- The clip's ammo is its current ammo minus the shots fired, so undoing the shots leaves it untouched.
-			self._shots_fired = shots_fired_before
-
-			self:_update_anim_ammo()
-		elseif buff_extension:has_buff_type(TB_COMBINED_ARMS_BUFF) then
+		if buff_extension:has_buff_type(TB_COMBINED_ARMS_BUFF) then
 			-- Same cap as when ammo is added to the reserve: reserve plus clip can't go above the max ammo.
 			local max_reserve = self._max_ammo - (self._current_ammo - self._shots_fired)
 
@@ -438,7 +499,7 @@ end)
 mod_api.update_talent("dr_engineer", 5, 2, {
 	description_values = {},
 })
-mod_api.insert_text("bardin_engineer_melee_power_ranged_power_desc", "10% Melee Power. Every 5 Melee Strikes makes the next Ranged Attack grant 15% Ranged Power for 10 seconds. During this non-explosive Ranged Weapons consume no ammo and venting Drakefire heat deals no damage.")
+mod_api.insert_text("bardin_engineer_melee_power_ranged_power_desc", "10% Melee Power. Every 5 Melee Strikes reloads/vents the Ranged Weapon and makes the next Ranged Attack grant 15% Ranged Power for 10 seconds. During this non-explosive Ranged Weapons consume no ammo/health when reloading/venting.")
 
 --[[
 	Piston Power
@@ -456,6 +517,7 @@ mod:add_action_sweep_start_function(function (self, new_action, ...)
 end)
 
 -- Every whole stamina shield lost from blocking an attack shortens the cooldown by 1 second
+--[[
 local TB_PISTON_POWER_COOLDOWN_BUFF = "bardin_engineer_piston_powered_delay"
 local TB_PISTON_POWER_REDUCTION_PER_SHIELD = 1
 
@@ -485,11 +547,12 @@ mod:hook(GenericStatusExtension, "set_fatigue_points", function (func, self, fat
 		end
 	end
 end)
+--]]
 
 mod_api.update_talent("dr_engineer", 5, 3, {
 	description_values = {},
 })
-mod_api.insert_text("bardin_engineer_piston_powered_desc_b", "Every 15 seconds Bardin's next Charged Attack gains massive stagger and cleave, and restores all stamina. Each stamina shield lost from blocking reduces cooldown by 1 second.")
+mod_api.insert_text("bardin_engineer_piston_powered_desc_b", "Every 15 seconds Bardin's next Charged Attack gains massive stagger and cleave, and restores all stamina.")
 
 --[[
 	Linked Compression Chamber
@@ -535,26 +598,4 @@ end)
 
 mod_api.insert_text("bardin_engineer_reduced_ability_fire_slowdown_desc_2", "The Steam-Assisted Crank Gun (Mk II) gains 30%% firing speed and 60%% reduced spin-up time.")
 
---[[
-	Innovative Ammo Hoppers
-]]
--- The larger ability bar moved to Linked Compression Chamber.
-for _, templates in ipairs({ TalentBuffTemplates.dwarf_ranger, BuffTemplates }) do
-	local hoppers_buff = templates.bardin_engineer_increased_ability_bar.buffs[1]
 
-	hoppers_buff.apply_buff_func = nil
-	hoppers_buff.remove_buff_func = nil
-end
-
--- Killing a special starts a 4s buff that already makes the Crank Gun free. Heat is stopped by the no_overcharge perk,
--- the clip by the use_ammo hook above, which leaves explosive shots (the Trollhammer torpedo) alone.
-mod_api.update_talent_buff_template("dwarf_ranger", TB_HOPPERS_BUFF, {
-	perks = {
-		buff_perks.free_ability_engineer,
-		buff_perks.no_overcharge,
-	},
-})
-mod_api.update_talent("dr_engineer", 6, 3, {
-	description_values = {},
-})
-mod_api.insert_text("bardin_engineer_increased_ability_bar_desc", "Killing a special makes non-explosive ranged attacks consume no resources for 4 seconds.")

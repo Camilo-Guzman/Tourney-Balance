@@ -192,6 +192,127 @@ mod:hook(DamageUtils, "create_explosion", function (func, ...)
     return _create_explosion_chain(...)
 end)
 
+--- Explosion stuns (AreaDamageSystem._damage_unit + BTStaggerAction.run)
+-- Shared by Blackvenom Thicket (12_we_thornsister.lua) and Ranger's Parting Gift (05_dr_ranger.lua). Register through
+-- mod:add_explosion_stun(explosion_template_name, duration) instead of hooking either function again.
+-- Server only: enemies hit, bosses and lords included, are held in vanilla's stagger state for the duration.
+-- If the explosion didn't stagger them, one is forced via AiUtils.stagger (skips immunity checks).
+-- Hooks BTStaggerAction.run rather than stagger_time, which some breeds overwrite.
+-- Climbing / in-vortex enemies (stagger_prohibited) aren't stunned.
+local stagger_types = require("scripts/utils/stagger_types")
+local _explosion_stun_durations = {}
+local _stun_end_t = setmetatable({}, { __mode = "k" })
+local _forced_stagger_types = {} -- breed name -> stagger type, or false
+
+function mod.add_explosion_stun(self, explosion_template_name, duration)
+    _explosion_stun_durations[explosion_template_name] = duration
+end
+
+local function has_stagger_anims(stagger_anims, stagger_type)
+    local anims = stagger_anims and stagger_anims[stagger_type]
+    local fwd = anims and anims.fwd
+
+    return fwd ~= nil and #fwd > 0
+end
+
+-- Explosion stagger, else heavy. Empty anim tables (some boss types) would crash, so they don't count.
+local function get_forced_stagger_type(breed_name)
+    local cached = _forced_stagger_types[breed_name]
+
+    if cached == nil then
+        local breed_actions = BreedActions[breed_name]
+        local stagger_action = breed_actions and breed_actions.stagger
+        local stagger_anims = stagger_action and stagger_action.stagger_anims
+
+        if has_stagger_anims(stagger_anims, stagger_types.explosion) then
+            cached = stagger_types.explosion
+        elseif has_stagger_anims(stagger_anims, stagger_types.heavy) then
+            cached = stagger_types.heavy
+        else
+            cached = false
+        end
+
+        _forced_stagger_types[breed_name] = cached
+    end
+
+    return cached
+end
+
+local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration)
+    local blackboard = BLACKBOARDS[hit_unit]
+
+    if not blackboard or not ScriptUnit.has_extension(hit_unit, "ai_system") then
+        return
+    end
+
+    local breed = blackboard.breed
+
+    if not breed or breed.is_hero or not Managers.state.side:is_enemy(attacker_unit, hit_unit) then
+        return
+    end
+
+    local t = Managers.time:time("game")
+
+    _stun_end_t[hit_unit] = math.max(_stun_end_t[hit_unit] or 0, t + duration)
+
+    -- Already staggered: the run hook holds it
+    if blackboard.stagger then
+        return
+    end
+
+    local stagger_type = get_forced_stagger_type(breed.name)
+
+    if not stagger_type then
+        return
+    end
+
+    local stagger_direction = Vector3.flat(hit_direction)
+
+    if Vector3.length_squared(stagger_direction) < 0.0001 then
+        stagger_direction = Vector3.flat(POSITION_LOOKUP[hit_unit] - POSITION_LOOKUP[attacker_unit])
+    end
+
+    local stagger_length = 1
+    local stagger_duration = 1 -- run hook sets the real length
+    local always_stagger = true
+
+    AiUtils.stagger(hit_unit, blackboard, attacker_unit, Vector3.normalize(stagger_direction), stagger_length, stagger_type, stagger_duration, nil, t, 1, always_stagger, false)
+end
+
+mod:hook(AreaDamageSystem, "_damage_unit", function (func, self, aoe_damage_data)
+    local stun_duration = self.is_server and _explosion_stun_durations[aoe_damage_data.explosion_template_name]
+
+    if not stun_duration then
+        return func(self, aoe_damage_data)
+    end
+
+    -- Read before func: the ring buffer entry gets reused
+    local hit_unit = aoe_damage_data.hit_unit
+    local attacker_unit = aoe_damage_data.attacker_unit
+    local hit_direction = aoe_damage_data.hit_direction:unbox()
+
+    func(self, aoe_damage_data)
+
+    if HEALTH_ALIVE[hit_unit] and ALIVE[attacker_unit] then
+        stun_enemy(hit_unit, attacker_unit, hit_direction, stun_duration)
+    end
+end)
+
+mod:hook(BTStaggerAction, "run", function (func, self, unit, blackboard, t, dt)
+    local result, evaluate = func(self, unit, blackboard, t, dt)
+    local stun_end_t = _stun_end_t[unit]
+
+    if stun_end_t then
+        if t < stun_end_t then
+            return "running", evaluate
+        end
+
+        _stun_end_t[unit] = nil
+    end
+
+    return result, evaluate
+end)
+
 --- DamageUtils.calculate_damage observers
 -- 01_damage_calc_changes.lua replaces calculate_damage with mod:hook_origin, so nothing else can hook it.
 -- Debug tools that need to see each calculated hit register through mod:add_calculate_damage_observer(fn).

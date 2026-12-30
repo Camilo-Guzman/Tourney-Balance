@@ -20,6 +20,7 @@ mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/16_wh_priest") --
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/17_bw_adept") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/18_bw_scholar") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/19_bw_unchained") -- ok
+mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_old") -- ok
 --mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer") -- ok
 --mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_charge")
 --mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_desummon")
@@ -146,11 +147,6 @@ end)
 	Fixes
 
 ]]
--- Explosion kill credit fix
-mod:hook_safe(PlayerProjectileHuskExtension, "init", function (self, extension_init_data)
-	self.owner_unit = extension_init_data.owner_unit
-end)
-
 -- Fix early explosion from getting disabled
 -- Removes the forced self:explode() when exiting PlayerCharacterStateOverchargeExploding without having exploded yet.
 mod:hook_origin(PlayerCharacterStateOverchargeExploding, "on_exit", function (self, unit, input, dt, context, t, next_state)
