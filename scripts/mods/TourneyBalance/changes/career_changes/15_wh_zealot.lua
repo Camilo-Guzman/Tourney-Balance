@@ -147,7 +147,7 @@ mod_api.update_talent_buff_template("witch_hunter", "victor_zealot_crit_count", 
 --[[
     Unbending Purpose
 ]]
--- Vanilla 10% power, plus 10% melee power. Damage is calculated on the server, where this talent's buffs live.
+-- 10% power (vanilla 5%), plus 10% melee power. Damage is calculated on the server, where this talent's buffs live.
 mod_api.update_talent_buff_template("witch_hunter", "victor_zealot_power", {
     multiplier = 0.1, -- 0.05
 })

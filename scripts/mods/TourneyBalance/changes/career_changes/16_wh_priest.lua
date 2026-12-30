@@ -34,9 +34,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 
 		**Prayer of Might**
 		- No longer an aura. Instead, the Shield of Faith explosion now heavily staggers every enemy except bosses (instead of granting the party 25% stagger power).
-
-		**Unyielding Blessing**
-		- Duration reduced to 7s (from 10s).
 	$END_TB
 ]]
 

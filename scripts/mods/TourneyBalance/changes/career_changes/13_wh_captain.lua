@@ -9,11 +9,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		**Witch-Hunt**
 		- Tagging only applies Witch Hunt to man-sized enemies (not Lords, Monsters or super-armoured enemies).
 
-		**Power of Sigmar & Sigmar's Charm**
-		- Added unlisted perk description.
-		- 25% headshot bonus damage
-		- 5% critical strike chance.
-
 		### Talents
 		**Deathknell**
 		- Increased headshot damage bonus to 75% (from 50%).
@@ -27,7 +22,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 
 		**Always Prepared**
 		- Increased ammo bonus to 50% (from 30%).
-		- Additionally grants 30% increased reload speed.
+		- Additionally grants 50% increased reload speed.
 
 		**I Shall Judge You All**
 		- Headshots (melee and ranged) also apply Witch Hunt (and Templar's Knowledge) to all enemies hit, including Lords and Monsters.
@@ -101,12 +96,6 @@ mod:hook_origin(PingTargetExtension, "_add_witch_hunter_buff", function (self, p
 end)
 mod_api.insert_text("career_passive_desc_wh_3a_2", "Tagged man-sized enemies take an additional 20% damage. Does not stack with similar effects.")
 
---[[
-	Power of Sigmar & Sigmar's Charn
-]]
-mod_api.insert_perk_text("tb_wh_3d", "Power of Sigmar & Sigmar's Charm", "Increases headshot bonus damage by 25% and critical strike chance by 5%.")
-mod_api.insert_career_perk_descriptions("wh_3", "tb_wh_3d")
-
 
 --[[
 
@@ -165,7 +154,7 @@ mod_api.update_talent_buff_template("witch_hunter", "victor_witchhunter_max_ammo
 mod_api.insert_talent_buff_template("witch_hunter", "tb_victor_witchhunter_reload_speed", {
 	stat_buff = "reload_speed",
 	max_stacks = 1,
-	multiplier = -0.3, -- 30% faster
+	multiplier = -0.5, -- 50% faster
 })
 mod_api.update_talent("wh_captain", 5, 3, {
 	description_values = {},
@@ -174,7 +163,7 @@ mod_api.update_talent("wh_captain", 5, 3, {
 		"tb_victor_witchhunter_reload_speed",
 	},
 })
-mod_api.insert_text("victor_witchhunter_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 30%.")
+mod_api.insert_text("victor_witchhunter_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 50%.")
 
 --[[
 	I Shall Judge You All
@@ -225,7 +214,7 @@ mod_api.insert_text("victor_captain_activated_ability_stagger_ping_debuff_desc",
 --[[
 	Unending Hunt
 ]]
--- Teammates' crit chance reduced to 25% only when the caster has Unending Hunt (6-3); the caster keeps 25%
+-- Teammates' crit chance reduced to 10% only when the caster has Unending Hunt (6-3); the caster keeps 25%
 local function is_unending_hunt_ally(unit, params)
 	local caster_unit = params and params.attacker_unit
 
