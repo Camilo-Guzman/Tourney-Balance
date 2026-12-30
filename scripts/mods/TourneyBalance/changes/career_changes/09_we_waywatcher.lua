@@ -137,61 +137,6 @@ DamageProfileTemplates.arrow_sniper_trueflight = {
 	max_friendly_damage = 0 -- Added
 }
 
--- Add Conservative Shooter to Trueshot Volley/Piercing Shot (disabled: its call in the Ricochet hit_enemy hook is commented out)
---[==[
-local TB_CONSERVATIVE_SHOOTER_ULT_ITEMS = {
-	kerillian_waywatcher_career_skill_weapon = true,
-	kerillian_waywatcher_career_skill_weapon_piercing_shot = true,
-}
-
-local function tb_conservative_shooter_has_trait(owner_unit)
-	local inventory_extension = ScriptUnit.has_extension(owner_unit, "inventory_system")
-	local slot_data = inventory_extension and inventory_extension:get_slot_data("slot_ranged")
-	local backend_id = slot_data and slot_data.item_data and slot_data.item_data.backend_id
-	local backend_item = backend_id and Managers.backend:get_interface("items"):get_item_from_id(backend_id)
-	local traits = backend_item and backend_item.traits
-
-	return not not (traits and table.find(traits, "ranged_replenish_ammo_headshot"))
-end
-
-local function tb_conservative_shooter_grant_ult_ammo(self, owner_unit, hit_unit, hit_actor)
-	if self._tb_conservative_shooter_ammo_granted or not TB_CONSERVATIVE_SHOOTER_ULT_ITEMS[self.item_name] then
-		return
-	end
-
-	local has_trait = tb_conservative_shooter_has_trait(owner_unit)
-
-	if not has_trait then
-		return
-	end
-
-	local career_extension = ScriptUnit.has_extension(owner_unit, "career_system")
-	local career_name = career_extension and career_extension:career_name()
-
-	if career_name ~= "we_waywatcher" then
-		return
-	end
-
-	local breed = AiUtils.unit_breed(hit_unit)
-	local hit_zone = breed and breed.hit_zones_lookup[Actor.node(hit_actor)]
-	local hit_zone_name = hit_zone and hit_zone.name
-
-	if hit_zone_name ~= "head" then
-		return
-	end
-
-	local inventory_extension = ScriptUnit.extension(owner_unit, "inventory_system")
-	local slot_data = inventory_extension:get_slot_data("slot_ranged")
-	local ammo_extension = GearUtils.get_ammo_extension(slot_data.right_unit_1p, slot_data.left_unit_1p)
-
-	if ammo_extension then
-		ammo_extension:add_ammo_to_reserve(1)
-	end
-
-	self._tb_conservative_shooter_ammo_granted = true
-end
-]==]
-
 --[[
 
 	Passives
@@ -315,33 +260,11 @@ mod_api.update_talent("we_waywatcher", 2, 3, {
 --[[
 	Fervent Huntress
 ]]
--- Passively removes the "planted_*_decrease_movement" family's move-speed penalty (attacks and holding block use these)
--- while a melee weapon is wielded. Same approach as Virtue of the Joust (04_es_questingknight.lua)
-local TB_FERVENT_HUNTRESS_MOVEMENT_PENALTY_BUFFS = {
-	"planted_decrease_movement",
-	"planted_fast_decrease_movement",
-	"planted_charging_decrease_movement",
-}
-
-local function tb_fervent_huntress_removes_movement_penalty(unit)
+-- No movement slowdown from attacking or holding block while a melee weapon is wielded
+mod:add_weapon_slowdown_removal({ slot_melee = true }, function (unit)
 	local talent_extension = ScriptUnit.has_extension(unit, "talent_system")
 
-	if not (talent_extension and talent_extension:has_talent("kerillian_waywatcher_movement_speed_on_special_kill")) then
-		return false
-	end
-
-	local inventory_extension = ScriptUnit.has_extension(unit, "inventory_system")
-
-	return not not (inventory_extension and inventory_extension:get_wielded_slot_name() == "slot_melee")
-end
-
--- Done after all mods load so a later rewrite of these templates can't drop the condition
-mod:add_all_mods_loaded_function(function ()
-	for _, buff_name in ipairs(TB_FERVENT_HUNTRESS_MOVEMENT_PENALTY_BUFFS) do
-		mod:add_buff_apply_condition(buff_name, function (unit, template, params)
-			return mod:is_action_movement_speed_up(params) or not tb_fervent_huntress_removes_movement_penalty(unit)
-		end)
-	end
+	return talent_extension and talent_extension:has_talent("kerillian_waywatcher_movement_speed_on_special_kill")
 end)
 mod_api.update_talent("we_waywatcher", 5, 1, {
 	description = "kerillian_waywatcher_movement_speed_on_special_kill_desc",

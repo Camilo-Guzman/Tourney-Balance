@@ -85,7 +85,7 @@ mod_api.insert_talent_buff_template("dwarf_ranger", "tb_bardin_slayer_passive_at
 })
 mod_api.insert_text("career_passive_desc_dr_2a_3", "Hitting an enemy grants a stack of Trophy Hunter, increasing weapon damage by 10% and attack speed by 5%. Lasts 2 seconds, stacks up to 3 times.")
 
--- Buffs making up one Trophy Hunter stack for this Slayer's talents (Impatience, High Tally, Adrenaline Surge)
+-- Buffs making up one Trophy Hunter stack for this Slayer's talents (Impatience, High Tally)
 local function tb_slayer_trophy_hunter_buff_names(owner_unit)
 	local talent_extension = ScriptUnit.extension(owner_unit, "talent_system")
 	local buff_names = {
@@ -102,10 +102,6 @@ local function tb_slayer_trophy_hunter_buff_names(owner_unit)
 		buff_names[#buff_names + 1] = "bardin_slayer_passive_movement_speed"
 	end
 
-	if talent_extension:has_talent("bardin_slayer_passive_cooldown_reduction_on_max_stacks", "dwarf_ranger", true) then
-		buff_names[#buff_names + 1] = "bardin_slayer_passive_cooldown_reduction_on_max_stacks"
-	end
-
 	return buff_names
 end
 
@@ -116,8 +112,19 @@ mod_api.insert_proc_function("add_bardin_slayer_passive_buff", function(owner_un
 
 	local buff_system = Managers.state.entity:system("buff_system")
 
-	for _, buff_name in ipairs(tb_slayer_trophy_hunter_buff_names(owner_unit)) do
-		buff_system:add_buff(owner_unit, buff_name, owner_unit, false)
+	local buff_names = tb_slayer_trophy_hunter_buff_names(owner_unit)
+
+	for i = 1, #buff_names do
+		buff_system:add_buff(owner_unit, buff_names[i], owner_unit, false)
+	end
+
+	-- Adrenaline Surge: only at max Trophy Hunter stacks, as in vanilla
+	if tb_slayer_has_talent(owner_unit, "bardin_slayer_passive_cooldown_reduction_on_max_stacks") then
+		local buff_extension = ScriptUnit.extension(owner_unit, "buff_system")
+
+		if buff_extension:num_buff_type(buff_names[1]) >= buff.template.max_stacks then
+			buff_system:add_buff(owner_unit, "bardin_slayer_passive_cooldown_reduction_on_max_stacks", owner_unit, false)
+		end
 	end
 end)
 
@@ -217,37 +224,11 @@ mod_api.update_talent("dr_slayer", 5, 2, { -- update description
 --[[
 	No Escape
 ]]
--- While the No Escape Leap buff is up, melee and ranged weapon actions don't slow movement.
--- Carried objects (sacks, statues, torches) use the same buffs, so only the weapon slots are affected
-local TB_NO_ESCAPE_MOVEMENT_PENALTY_BUFFS = {
-	"planted_decrease_movement",
-	"planted_fast_decrease_movement",
-	"planted_charging_decrease_movement",
-}
-local TB_NO_ESCAPE_WEAPON_SLOTS = {
-	slot_melee = true,
-	slot_ranged = true,
-}
-
-local function tb_no_escape_removes_movement_penalty(unit)
+-- While the No Escape Leap buff is up, melee and ranged weapon actions don't slow movement
+mod:add_weapon_slowdown_removal({ slot_melee = true, slot_ranged = true }, function (unit)
 	local buff_extension = ScriptUnit.has_extension(unit, "buff_system")
 
-	if not (buff_extension and buff_extension:has_buff_type("bardin_slayer_activated_ability_movement")) then
-		return false
-	end
-
-	local inventory_extension = ScriptUnit.has_extension(unit, "inventory_system")
-
-	return not not (inventory_extension and TB_NO_ESCAPE_WEAPON_SLOTS[inventory_extension:get_wielded_slot_name()])
-end
-
--- Done after all mods load so a later rewrite of these templates can't drop the condition
-mod:add_all_mods_loaded_function(function ()
-	for _, buff_name in ipairs(TB_NO_ESCAPE_MOVEMENT_PENALTY_BUFFS) do
-		mod:add_buff_apply_condition(buff_name, function (unit, template, params)
-			return mod:is_action_movement_speed_up(params) or not tb_no_escape_removes_movement_penalty(unit)
-		end)
-	end
+	return buff_extension and buff_extension:has_buff_type("bardin_slayer_activated_ability_movement")
 end)
 mod_api.insert_text("bardin_slayer_activated_ability_movement_desc_2", "Leap increases movement speed by %g%% and removes movement slowdown from weapons.")
 

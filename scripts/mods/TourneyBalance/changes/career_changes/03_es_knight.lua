@@ -139,7 +139,8 @@ mod_api.update_talent("es_knight", 4, 3, { -- update description
 })
 mod_api.insert_text("markus_knight_guard_desc", "Kruber gains 10.0% increased power. The closest ally to Kruber gains 50.0% damage reduction and 10.0% increased power. Passive aura from Protective Presence no longer affects allies.\n\nUse weapon inspect to cycle between guarding a select team mate or the closest one. While the selected team mate is out of range, the closest ally is guarded instead.")
 
--- owner_unit -> { mode = "closest" | "manual", index = N (1-based into teammate_indices), indicator_stack_ids }
+-- owner_unit -> { mode = "closest" | "manual", index = N (1-based into the sorted teammates), target_player_id, indicator_stack_ids }
+-- The selected teammate's player id is cached, so the guard update doesn't rebuild the sorted list every tick.
 local comrades_in_arms_cycle = {}
 
 -- Stable, deterministic ordering
@@ -147,12 +148,13 @@ local function tb_get_comrades_in_arms_teammates(owner_unit)
 	local players = Managers.player:players()
 	local teammates = {}
 
-	for _, player in pairs(players) do
+	for player_id, player in pairs(players) do
 		if player.player_unit ~= owner_unit then
 			local sort_key = tostring(player:network_id()) .. "_" .. tostring(player:local_player_id())
 
 			teammates[#teammates + 1] = {
 				player = player,
+				player_id = player_id,
 				sort_key = sort_key,
 			}
 		end
@@ -198,9 +200,14 @@ mod_api.insert_buff_function("tb_cycle_comrades_in_arms_target", function (owner
 		return
 	end
 
+	-- A press can still arrive right after the talent was swapped away
+	if not ScriptUnit.extension(owner_unit, "buff_system"):has_buff_type("markus_knight_guard") then
+		return
+	end
+
 	local teammates = tb_get_comrades_in_arms_teammates(owner_unit)
 
-	if not teammates or #teammates == 0 then
+	if #teammates == 0 then
 		return
 	end
 
@@ -225,6 +232,10 @@ mod_api.insert_buff_function("tb_cycle_comrades_in_arms_target", function (owner
 			state.index = 0
 		end
 	end
+
+	local target_entry = teammates[state.index] -- nil in closest mode
+
+	state.target_player_id = target_entry and target_entry.player_id
 
 	tb_update_comrades_in_arms_indicator(owner_unit, state)
 end)
@@ -372,9 +383,8 @@ mod_api.insert_buff_function("tb_activate_buff_on_selected_or_closest", function
 	local buff_to_add = buff.template.buff_to_add
 	local buff_system = Managers.state.entity:system("buff_system")
 	local current_unit = buff.current_unit
-	local teammates = tb_get_comrades_in_arms_teammates(owner_unit)
-	local target_entry = teammates[state.index]
-	local target_unit = target_entry and target_entry.player.player_unit
+	local target_player = Managers.player:player_from_unique_id(state.target_player_id)
+	local target_unit = target_player and target_player.player_unit
 
 	-- The selected teammate died or their slot is gone (disconnected) - auto-revert to closest
 	-- instead of silently buffing nobody until the player manually cycles back.
@@ -435,20 +445,26 @@ mod_api.insert_buff_function("tb_activate_buff_on_selected_or_closest", function
 	end
 end)
 
+-- Talent swapped away (or the Knight is gone): also reset to closest mode, which clears the indicator
+mod_api.insert_buff_function("tb_remove_comrades_in_arms", function (owner_unit, buff, params)
+	BuffFunctionTemplates.functions.remove_aura_buff(owner_unit, buff, params)
+
+	local state = comrades_in_arms_cycle[owner_unit]
+
+	if state then
+		comrades_in_arms_cycle[owner_unit] = nil
+		state.mode = "closest"
+
+		tb_update_comrades_in_arms_indicator(owner_unit, state)
+	end
+end)
+
 mod_api.update_talent_buff_template("empire_soldier", "markus_knight_guard_defence", {
-	buff_to_add = "markus_knight_guard_defence_buff",
-	stat_buff = "damage_taken",
-	update_func = "tb_activate_buff_on_selected_or_closest",
-	remove_buff_func = "remove_aura_buff",
-	range = 10 -- 5
+	update_func = "tb_activate_buff_on_selected_or_closest", -- "activate_buff_on_closest_distance"
 })
 mod_api.update_talent_buff_template("empire_soldier", "markus_knight_guard", {
-	buff_to_add = "markus_knight_passive_power_increase_buff",
-	stat_buff = "power_level",
-	remove_buff_func = "remove_aura_buff",
-	icon = "markus_knight_passive_power_increase",
-	update_func = "tb_activate_buff_on_selected_or_closest",
-	range = 10 -- 5
+	update_func = "tb_activate_buff_on_selected_or_closest", -- "activate_buff_on_closest_distance"
+	remove_buff_func = "tb_remove_comrades_in_arms", -- "remove_aura_buff"
 })
 
 --[[
@@ -495,8 +511,18 @@ mod_api.update_talent("es_knight", 2, 3, { -- update description
 	It's Hero Time
 ]]
 -- 15s ICD nerf
+-- The icon can be added by the server or locally, so it checks for the talent itself and goes away once it's swapped
+mod_api.insert_buff_function("tb_hero_time_ready_update", function (unit, buff, params)
+	local talent_extension = ScriptUnit.has_extension(unit, "talent_system")
+
+	if talent_extension and not talent_extension:has_talent("markus_knight_charge_reset_on_incapacitated_allies", "empire_soldier", true) then
+		ScriptUnit.extension(unit, "buff_system"):queue_remove_buff(buff.id)
+	end
+end)
 mod_api.insert_buff_template("tb_markus_knight_hero_time_ready_buff", {
 	icon = "markus_knight_movement_speed_on_incapacitated_allies",
+	update_func = "tb_hero_time_ready_update",
+	update_frequency = 1,
 })
 mod_api.insert_buff_template("tb_markus_knight_hero_time_cooldown_buff", {
 	icon = "markus_knight_movement_speed_on_incapacitated_allies",
@@ -533,48 +559,6 @@ mod_api.insert_buff_function("markus_hero_time_reset", function (player_unit, bu
 	buff_extension:add_buff("tb_markus_knight_hero_time_cooldown_buff")
 end)
 mod_api.insert_text("markus_knight_charge_reset_on_incapacitated_allies_desc", "Resets cooldown on Valiant Charge when an ally is incapacitated. 15 second cooldown.")
-
--- 10x cooldown regeneration until Valiant Charge is ready, instead of an instant reset (disabled)
---[==[
-mod_api.insert_buff_template("tb_markus_knight_hero_time_regen_buff", {
-	icon = "markus_knight_movement_speed_on_incapacitated_allies",
-	max_stacks = 1,
-	stat_buff = "cooldown_regen",
-	multiplier = 9, -- 1 + 9 = 10x regen speed
-	update_func = "tb_markus_hero_time_regen_update",
-})
-mod_api.insert_buff_function("tb_markus_hero_time_regen_update", function (player_unit, buff, params)
-	local career_extension = ScriptUnit.has_extension(player_unit, "career_system")
-
-	if not career_extension or career_extension:current_ability_cooldown(1) == 0 then
-		local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
-
-		if buff_extension then
-			buff_extension:queue_remove_buff(buff.id)
-		end
-	end
-end)
-mod_api.insert_buff_function("markus_hero_time_reset", function (player_unit, buff, params)
-	if not Unit.alive(player_unit) then
-		return
-	end
-
-	local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
-
-	if not buff_extension or buff_extension:has_buff_type("tb_markus_knight_hero_time_regen_buff") then
-	 	return
-	end
-
-	local career_extension = ScriptUnit.has_extension(player_unit, "career_system")
-
-	if not career_extension or career_extension:current_ability_cooldown(1) == 0 then
-		return
-	end
-
-	buff_extension:add_buff("tb_markus_knight_hero_time_regen_buff")
-end)
-mod_api.insert_text("markus_knight_charge_reset_on_incapacitated_allies_desc", "When an ally is incapacitated, Valiant Charge recharges 10 times faster until ready.")
-]==]
 
 -- Fix Hero Time not proccing if ally already disabled
 mod_api.insert_buff_function("markus_knight_movespeed_on_incapacitated_ally", function (owner_unit, buff, params)
@@ -657,28 +641,3 @@ mod_api.update_talent("es_knight", 6, 1, {
 	},
 })
 mod_api.insert_text("markus_knight_ability_invulnerability_desc", "Valiant Charge makes Kruber immune to damage for %s seconds.")
-
---[[
-	Bull of Ostland
-]]
--- Attack speed buff from ult hits lasts 15s (from 10s)
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_ability_attack_speed_enemy_hit_buff", {
-	duration = 10 -- 10
-})
-mod_api.update_talent("es_knight", 6, 3, { -- update description (update_talent replaces the whole list, so all three values are listed)
-	description_values = {
-		{
-			value_type = "percent",
-			value = 0.03, -- buff_tweak_data.markus_knight_ability_attack_speed_enemy_hit_buff.multiplier
-		},
-		{
-			value = 10, -- 10, buff_tweak_data.markus_knight_ability_attack_speed_enemy_hit_buff.duration
-		},
-		{
-			value = 10, -- buff_tweak_data.markus_knight_ability_attack_speed_enemy_hit_buff.max_stacks
-		},
-	},
-})
-
-
-

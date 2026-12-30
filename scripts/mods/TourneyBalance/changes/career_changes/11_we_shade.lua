@@ -112,7 +112,7 @@ mod_api.insert_text("career_active_desc_we_1_2", "Kerillian becomes undetectable
 --[[
 	Blur
 ]]
--- A guaranteed melee crit for 2 seconds after a parry, used up by the next melee attack that hits.
+-- A guaranteed melee crit for 3.5 seconds after a parry, used up by the next melee attack that hits.
 mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_shade_blur_crit_parry", {
 	buff_func = "add_buff_local",
 	buff_to_add = "tb_kerillian_shade_blur_crit_buff",
@@ -208,7 +208,7 @@ mod_api.insert_career_passives("we_1", {
 	"tb_kerillian_shade_blur_crit_parry",
 	"tb_kerillian_shade_blur_crit_consumer",
 })
-mod_api.insert_text("career_passive_desc_we_1d_2", "Parrying an attack makes the next melee attack within 2 seconds a guaranteed critical strike. Quickly dodging after a parry increases the speed of that dodge by 50%, disorients attacking enemies and lets Kerillian pass through enemies for 2 seconds.")
+mod_api.insert_text("career_passive_desc_we_1d_2", "Parrying an attack makes the next melee attack within 3.5 seconds a guaranteed critical strike. Quickly dodging after a parry increases the speed of that dodge by 50%, disorients attacking enemies and lets Kerillian pass through enemies for 2 seconds.")
 
 --[[
 	Wicked Strike

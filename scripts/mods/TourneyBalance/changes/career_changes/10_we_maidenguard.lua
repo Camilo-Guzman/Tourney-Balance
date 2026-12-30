@@ -130,7 +130,7 @@ local function tb_instant_block_set_blocking(unit, status_extension, blocking, t
     status_extension:set_blocking(blocking)
 
     if blocking then
-        status_extension.timed_block = t + 0.5
+        status_extension:start_timed_block(t)
     end
 
     local network_manager = Managers.state.network
@@ -208,7 +208,7 @@ end)
     Renewal
 ]]
 -- Replace the vanilla Renewal perk text (career_passive_name_we_2b) instead of adding a second Renewal entry
-mod_api.insert_text("career_passive_desc_we_2b_2", "Aura that increases stamina regeneration speed by 100%. Kerillian shares overflowing temporary health from her THP talents evenly divided to injured teammates.")
+mod_api.insert_text("career_passive_desc_we_2b_3", "Aura that increases stamina regeneration speed by 100%. Kerillian shares overflowing temporary health from her THP talents evenly divided to injured teammates.")
 
 -- THP Handmaiden gains from her THP talents beyond her max health is divided evenly between the alive allies inside the Renewal aura
 -- that are not at full health, and given to them as THP. Registered through the add_heal dispatcher in TourneyBalance.lua.
@@ -463,93 +463,6 @@ mod_api.update_talent("we_maidenguard", 4, 2, {
     description_values = {},
 })
 mod_api.insert_text("kerillian_maidenguard_versatile_dodge_desc", "Dodging while blocking increases dodge range by 20%. Dodging while not blocking increases Kerillian's power by 15% for 6 seconds.")
-
--- Instant dodging (disabled)
---[==[
-local function tb_always_on_ground()
-    return true
-end
-
-local DANCE_OF_BLADES_CANCEL_COOLDOWN = 1
-
--- Instant dodge: Can start mid-dodge, 1s internal cooldown for blocking and non-blocking dodge
-mod:hook(PlayerCharacterStateDodging, "update", function (func, self, unit, input, dt, context, t)
-    local talent_extension = ScriptUnit.extension(unit, "talent_system")
-    local has_dance_of_blades = talent_extension:has_talent("kerillian_maidenguard_versatile_dodge")
-
-    if has_dance_of_blades and not self.csm.state_next then
-        local status_extension = self.status_extension
-        local cancel_cd_field = status_extension.blocking and "_tb_dance_of_blades_cancel_cd_blocking" or "_tb_dance_of_blades_cancel_cd_not_blocking"
-        local cancel_ready = t >= (status_extension[cancel_cd_field] or 0)
-
-        if cancel_ready then
-            local start_dodge, dodge_direction = CharacterStateHelper.check_to_start_dodge(unit, self.input_extension, status_extension, t)
-
-            if start_dodge then
-                local params = self.temp_params
-
-                params.dodge_direction = dodge_direction
-
-                status_extension[cancel_cd_field] = t + DANCE_OF_BLADES_CANCEL_COOLDOWN
-
-                self.csm:change_state("dodging", params)
-
-                return
-            end
-        end
-    end
-
-    if not has_dance_of_blades then
-        return func(self, unit, input, dt, context, t)
-    end
-
-    --[[
-        Vanilla dodging also lets a jump input near the end of the dodge cancel it straight into a real jump ("dodge-jump").
-        Uncomment below to prevent mid air dodge-jumps.
-    ]]
-    local locomotion_extension = self.locomotion_extension
-    local real_is_on_ground = locomotion_extension.is_on_ground
-    --local real_jump_allowed = locomotion_extension.jump_allowed
-    --local really_on_ground = real_is_on_ground(locomotion_extension)
-
-    locomotion_extension.is_on_ground = tb_always_on_ground
-    --locomotion_extension.jump_allowed = function (self)
-    --    return really_on_ground and real_jump_allowed(self)
-    --end
-
-    local ok, err = pcall(func, self, unit, input, dt, context, t)
-
-    locomotion_extension.is_on_ground = real_is_on_ground
-    --locomotion_extension.jump_allowed = real_jump_allowed
-
-    if not ok then
-        error(err, 0)
-    end
-end)
-
--- Allow dodging mid air and mid-ult
-for _, state_class in ipairs({ PlayerCharacterStateJumping, PlayerCharacterStateFalling }) do
-    mod:hook(state_class, "update", function (func, self, unit, input, dt, context, t)
-        local talent_extension = ScriptUnit.extension(unit, "talent_system")
-
-        if talent_extension:has_talent("kerillian_maidenguard_versatile_dodge") and not self.csm.state_next then
-            local start_dodge, dodge_direction = CharacterStateHelper.check_to_start_dodge(unit, self.input_extension, self.status_extension, t)
-
-            if start_dodge then
-                local params = self.temp_params
-
-                params.dodge_direction = dodge_direction
-
-                self.csm:change_state("dodging", params)
-
-                return
-            end
-        end
-
-        return func(self, unit, input, dt, context, t)
-    end)
-end
-]==]
 
 --[[
     Heart of Oak

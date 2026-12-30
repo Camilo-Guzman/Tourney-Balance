@@ -398,7 +398,7 @@ end)
 -- sub-buffs instead of hooking BuffExtension.add_buff: add_buff checks sub_buff.apply_condition itself, so the
 -- check only costs anything when that template is added, not on every add_buff of every unit.
 -- condition(unit, sub_buff_template, params) returns false to block the sub-buff. Conditions chain, so
--- several features can gate the same template (e.g. 07_dr_slayer.lua).
+-- several features can gate the same template (e.g. 15_wh_zealot.lua).
 -- Never gate "planted_return_to_normal_*": lerped slowdowns are undone by adding those on removal, so blocking them
 -- leaves the movement setting permanently scaled down.
 function mod.add_buff_apply_condition(self, buff_template_name, condition)
@@ -432,6 +432,57 @@ function mod.is_action_movement_speed_up(self, params)
     return not not (external_multiplier and external_multiplier > 1)
 end
 
+-- The movement slowdowns of weapon attacks and holding block. Carried objects (sacks, statues, torches) use them too.
+local WEAPON_SLOWDOWN_BUFFS = {
+    "planted_decrease_movement",
+    "planted_fast_decrease_movement",
+    "planted_charging_decrease_movement",
+}
+
+--- Weapon slowdown removal
+-- Features that fully remove the weapon movement slowdown (05_dr_ranger.lua No Dawdling, 07_dr_slayer.lua No Escape,
+-- 09_we_waywatcher.lua Fervent Huntress) register through mod:add_weapon_slowdown_removal(weapon_slots, is_active).
+-- weapon_slots: set of wielded slot names it applies to, is_active(unit): whether the unit currently has the feature.
+-- Actions that speed the player up are never blocked.
+local _weapon_slowdown_removals = {}
+
+function mod.add_weapon_slowdown_removal(self, weapon_slots, is_active)
+    _weapon_slowdown_removals[#_weapon_slowdown_removals + 1] = {
+        weapon_slots = weapon_slots,
+        is_active = is_active,
+    }
+end
+
+local function allows_weapon_slowdown(unit, template, params)
+    if mod:is_action_movement_speed_up(params) then
+        return true
+    end
+
+    local inventory_extension = ScriptUnit.has_extension(unit, "inventory_system")
+    local wielded_slot = inventory_extension and inventory_extension:get_wielded_slot_name()
+
+    if not wielded_slot then
+        return true
+    end
+
+    for i = 1, #_weapon_slowdown_removals do
+        local entry = _weapon_slowdown_removals[i]
+
+        if entry.weapon_slots[wielded_slot] and entry.is_active(unit) then
+            return false
+        end
+    end
+
+    return true
+end
+
+-- Done after all mods load so a later rewrite of these templates can't drop the condition
+mod:add_all_mods_loaded_function(function ()
+    for _, buff_name in ipairs(WEAPON_SLOWDOWN_BUFFS) do
+        mod:add_buff_apply_condition(buff_name, allows_weapon_slowdown)
+    end
+end)
+
 --- Melee slowdown reduction talents (apply_action_lerp_movement_buff dispatcher)
 -- Talents that shrink the melee weapon movement slowdown (01_es_mercenary.lua Stand Clear, 13_wh_captain.lua
 -- Charmed Life) register through mod:add_melee_slowdown_reduction_talent(talent_name, slowdown_multiplier) instead of
@@ -442,11 +493,6 @@ end
 -- current lerped value, so the slowdown is still fully undone.
 -- slowdown_multiplier scales the slowdown itself (0.5 = half), so the result never goes above 1.
 -- Hooking the apply func instead of swapping apply_buff_func keeps the name Devotion (15_wh_zealot.lua) looks for.
-local MELEE_SLOWDOWN_BUFFS = {
-    "planted_decrease_movement",
-    "planted_fast_decrease_movement",
-    "planted_charging_decrease_movement",
-}
 local _melee_slowdown_sub_buffs = {}
 local _melee_slowdown_reduction_talents = {}
 
@@ -459,7 +505,7 @@ end
 
 -- Done after all mods load so a later rewrite of these templates is still covered
 mod:add_all_mods_loaded_function(function ()
-    for _, buff_name in ipairs(MELEE_SLOWDOWN_BUFFS) do
+    for _, buff_name in ipairs(WEAPON_SLOWDOWN_BUFFS) do
         local template = BuffTemplates[buff_name]
 
         for _, sub_buff in ipairs(template and template.buffs or {}) do
