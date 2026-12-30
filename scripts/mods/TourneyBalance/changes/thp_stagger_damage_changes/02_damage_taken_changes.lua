@@ -345,29 +345,10 @@ mod:set_apply_buffs_to_damage(function(current_damage, attacked_unit, attacker_u
 			end
 
 			if attacked_buff_extension then
-				-- Shade's Exploit Weakness: poison/bleed/burn each individually add 20%, stacking additively (up to 60% for all three)
-				if attacker_unit_buff_extension:has_buff_perk("kerillian_shade_increased_damage_on_poisoned_or_bleeding_enemy") then
-					local exploit_weakness_bonus = 0
+				local has_poison_or_bleed = attacked_buff_extension:has_buff_perk("poisoned") or attacked_buff_extension:has_buff_perk("bleeding")
 
-					if attacked_buff_extension:has_buff_perk("poisoned") then
-						exploit_weakness_bonus = exploit_weakness_bonus + 0.1
-					end
-
-					if attacked_buff_extension:has_buff_perk("bleeding") then
-						exploit_weakness_bonus = exploit_weakness_bonus + 0.1
-					end
-
-					if Managers.state.status_effect:unit_is_burning(attacked_unit) then
-						exploit_weakness_bonus = exploit_weakness_bonus + 0.1
-					end
-
-					damage = damage * (1 + exploit_weakness_bonus)
-				else
-					local has_poison_or_bleed = attacked_buff_extension:has_buff_perk("poisoned") or attacked_buff_extension:has_buff_perk("bleeding")
-
-					if has_poison_or_bleed then
-						damage = attacker_unit_buff_extension:apply_buffs_to_value(damage, "increased_weapon_damage_poisoned_or_bleeding")
-					end
+				if has_poison_or_bleed then
+					damage = attacker_unit_buff_extension:apply_buffs_to_value(damage, "increased_weapon_damage_poisoned_or_bleeding")
 				end
 			end
 

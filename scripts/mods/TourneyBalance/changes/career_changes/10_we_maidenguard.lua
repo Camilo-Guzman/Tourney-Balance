@@ -3,7 +3,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 local is_server = require("scripts/mods/TourneyBalance/_api/shared_utils").is_server
 
 -- Forward-declared: defined in the Birch Stance section further down, but called from the shared
--- update_weapon_actions hook in the Oak Guard section above it.
+-- update_weapon_actions hook in the Deep Roots section above it.
 local tb_maidenguard_update_birch_stance_damage_reduction
 
 --[[
@@ -11,7 +11,8 @@ local tb_maidenguard_update_birch_stance_damage_reduction
 		---
 		## Handmaiden
 		### Career Ability
-		- Increased hitbox width/depth ult to 2/3 (from 1.5/0.4).
+		- Increased hitbox depth ult to 3 (from 0.4).
+		- Removed the 0.4s grace period after dash where enemies won't target her.
 
 		### Passives
 		**Ariel's Benison**
@@ -19,11 +20,9 @@ local tb_maidenguard_update_birch_stance_damage_reduction
 		- Added effect: Allies revived by her take 50% reduced damage for 2 seconds.
 
 		**Renewal**
-		- Stam regen aura range increased to 20 (from 5).
 		- THP gained from her THP talents beyond max health is given as THP, split between allies in the aura that are not at full health.
 
-		**Oak Guard (listed)**
-		- (Added to list) Increases maximum stamina by 1.
+		**Deep Roots**
 		- Added effect: Blocking starts immediately, even mid-attack.
 		- Added 40% increased healing received.
 
@@ -40,7 +39,7 @@ local tb_maidenguard_update_birch_stance_damage_reduction
 		- Increased stacks gained to 3 (from 2).
 
 		**Dance of Blades**
-		- Increased power to 15% (from 10%) and duration to 6s (from 2s).
+		- Increased duration to 6s (from 3s).
 
 		**Heart of Oak**
 		- Increased health bonus to 20% (from 15%).
@@ -64,10 +63,18 @@ mod:hook(CareerAbilityWEMaidenGuard, "_run_ability", function (func, self, ...)
 
     local status_extension = self._status_extension
     -- hitbox is a rectangular cube / cuboid with given width, height and length, and offset_forward changes its position relative to character's
-    status_extension.do_lunge.damage.width = 2    --1.5    --width of hitbox
+    status_extension.do_lunge.damage.width = 1.5    --1.5    --width of hitbox
     status_extension.do_lunge.damage.depth_padding = 3  --0.4    --length of hitbox
     status_extension.do_lunge.damage.offset_forward = 0   --0    --position of hitbox
 
+end)
+
+-- Remove the 0.4s untargetability after the dash.
+mod_api.insert_buff_function("end_maidenguard_ability_grace_period", function (unit, buff, params)
+    local status_extension = ScriptUnit.extension(unit, "status_system")
+
+    status_extension:set_invisible(false, true, buff, true)
+    status_extension:set_noclip(false, buff)
 end)
 
 -- General fix for a whereabouts-tracking crash when jump/fall and landing inputs are queued in the same frame
@@ -95,22 +102,20 @@ end)
 
 ]]
 --[[
-    Oak Guard - listed
+    Deep Roots
 ]]
 -- 40% increased healing received (moved from Heart of Oak)
-mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_maidenguard_oak_guard_healing_received", {
+mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_maidenguard_deep_roots_healing_received", {
 	stat_buff = "healing_received",
 	multiplier = 0.4,
 })
 mod_api.insert_career_passives("we_2", {
-    "tb_kerillian_maidenguard_oak_guard_healing_received",
+    "tb_kerillian_maidenguard_deep_roots_healing_received",
 })
-mod_api.insert_perk_text("tb_we_2d", "Oak Guard", "Increases stamina by 1. Blocking starts instantly.")
-mod_api.insert_career_perk_descriptions("we_2", "tb_we_2d")
+-- Replace the vanilla Deep Roots perk text (career_passive_name_we_2d) instead of adding a second entry
+mod_api.insert_text("career_passive_desc_we_2d", "Increases stamina by 1. Blocking starts instantly. Increases healing received by 40%.")
 
--- Blocking starts immediately: raise the "blocking" status the instant block is pressed, independent of the
--- current weapon action, so the current attack's animation keeps playing while damage mitigation is already active.
--- Always active for the career (not tied to a talent pick), matching the other always-on base passives.
+-- Blocking starts immediately
 local function tb_instant_block_wielding_blockable_melee(inventory_extension)
     local equipment = inventory_extension:equipment()
     local wielded = equipment.wielded
@@ -203,10 +208,7 @@ end)
     Renewal
 ]]
 -- Replace the vanilla Renewal perk text (career_passive_name_we_2b) instead of adding a second Renewal entry
-mod_api.insert_text("career_passive_desc_we_2b_2", "Aura that increases stamina regeneration speed by 100%. Kerillian's gains 40% increased healing received and shares overflowing temporary health from her level 5 talents evenly divided to injured teammates.")
-mod_api.update_talent_buff_template("wood_elf", "kerillian_maidenguard_passive_stamina_regen_aura", {
-	range = 20 -- 5
-})
+mod_api.insert_text("career_passive_desc_we_2b_2", "Aura that increases stamina regeneration speed by 100%. Kerillian shares overflowing temporary health from her THP talents evenly divided to injured teammates.")
 
 -- THP Handmaiden gains from her THP talents beyond her max health is divided evenly between the alive allies inside the Renewal aura
 -- that are not at full health, and given to them as THP. Registered through the add_heal dispatcher in TourneyBalance.lua.
@@ -394,48 +396,6 @@ end)
 --[[
     Focused Spirit
 ]]
--- Fix friendly fire reset buff
-mod_api.insert_proc_function("maidenguard_reset_unharmed_buff", function (owner_unit, buff, params)
-    local attacker_unit = params[1]
-    local damage_amount = params[2]
-    local damaged = true
-
-    if damage_amount and damage_amount == 0 then
-        damaged = false
-    end
-
-    -- Check for friendly fire
-    local side = Managers.state.side.side_by_unit[owner_unit]
-    local player_and_bot_units = side.PLAYER_AND_BOT_UNITS
-    local shot_by_friendly = false
-    local allies = (player_and_bot_units and #player_and_bot_units) or 0
-
-    for i = 1, allies, 1 do
-        local ally_unit =  player_and_bot_units[i]
-        if ally_unit == attacker_unit then
-            shot_by_friendly = true
-        end
-    end
-
-    if ALIVE[owner_unit] and not shot_by_friendly and damaged then
-        local buff_extension = ScriptUnit.has_extension(owner_unit, "buff_system")
-        local buff_name = "kerillian_maidenguard_power_level_on_unharmed_cooldown"
-        local network_manager = Managers.state.network
-        local network_transmit = network_manager.network_transmit
-        local unit_object_id = network_manager:unit_game_object_id(owner_unit)
-        local buff_template_name_id = NetworkLookup.buff_templates[buff_name]
-
-        if is_server() then
-            buff_extension:add_buff(buff_name, {
-                attacker_unit = owner_unit
-            })
-        else
-            network_transmit:send_rpc_server("rpc_add_buff", unit_object_id, buff_template_name_id, unit_object_id, 0, true)
-        end
-
-        return true
-    end
-end)
 mod_api.update_talent_buff_template("wood_elf", "kerillian_maidenguard_power_level_on_unharmed", {
     multiplier = 0.30, -- 0.15%
 	stat_buff = "power_level_melee", -- power_level
@@ -493,10 +453,10 @@ mod_api.insert_text("kerillian_maidenguard_speed_on_block_desc", "Blocking an at
 --[[
     Dance of Blades
 ]]
--- Now grants 15% power lasting for 6 seconds.
+-- Now lasting for 6 seconds.
 mod_api.update_talent_buff_template("wood_elf", "kerillian_maidenguard_power_on_dodge", {
-	duration = 6, -- 2
-	multiplier = 0.15 -- 0.1
+	duration = 6, -- 3
+	multiplier = 0.15 -- 0.15
 })
 mod_api.update_talent("we_maidenguard", 4, 2, {
     description = "kerillian_maidenguard_versatile_dodge_desc",
@@ -620,7 +580,7 @@ mod_api.update_talent("we_maidenguard", 5, 2, {
 })
 mod_api.insert_text("kerillian_maidenguard_block_cost_desc", "Reduces block cost by 30.0% and damage taken by 30.0% while blocking.")
 
--- The damage reduction only applies while actually blocking. Called from the shared update_weapon_actions hook above (Oak Guard)
+-- The damage reduction only applies while actually blocking. Called from the shared update_weapon_actions hook above (Deep Roots)
 tb_maidenguard_update_birch_stance_damage_reduction = function (unit, status_extension)
     local talent_extension = ScriptUnit.extension(unit, "talent_system")
 

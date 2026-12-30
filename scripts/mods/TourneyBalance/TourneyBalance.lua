@@ -238,7 +238,9 @@ local function get_forced_stagger_type(breed_name)
     return cached
 end
 
-local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration)
+-- optional_stagger_type: force this type instead of the strongest one. Enemies that can't play it (boss_staggers breeds for anything
+-- below explosion) aren't stunned at all.
+local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration, optional_stagger_type)
     local blackboard = BLACKBOARDS[hit_unit]
 
     if not blackboard or not ScriptUnit.has_extension(hit_unit, "ai_system") then
@@ -251,6 +253,15 @@ local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration)
         return
     end
 
+    if optional_stagger_type then
+        local breed_actions = BreedActions[breed.name]
+        local stagger_action = breed_actions and breed_actions.stagger
+
+        if breed.boss_staggers and optional_stagger_type < stagger_types.explosion or not has_stagger_anims(stagger_action and stagger_action.stagger_anims, optional_stagger_type) then
+            return
+        end
+    end
+
     local t = Managers.time:time("game")
 
     _stun_end_t[hit_unit] = math.max(_stun_end_t[hit_unit] or 0, t + duration)
@@ -260,7 +271,7 @@ local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration)
         return
     end
 
-    local stagger_type = get_forced_stagger_type(breed.name)
+    local stagger_type = optional_stagger_type or get_forced_stagger_type(breed.name)
 
     if not stagger_type then
         return
@@ -277,6 +288,11 @@ local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration)
     local always_stagger = true
 
     AiUtils.stagger(hit_unit, blackboard, attacker_unit, Vector3.normalize(stagger_direction), stagger_length, stagger_type, stagger_duration, nil, t, 1, always_stagger, false)
+end
+
+-- For stuns that don't come from an explosion (Blur, 11_we_shade.lua). Server only; pushed away from attacker_unit.
+function mod.stun_enemy(self, hit_unit, attacker_unit, duration, optional_stagger_type)
+    stun_enemy(hit_unit, attacker_unit, Vector3.zero(), duration, optional_stagger_type)
 end
 
 mod:hook(AreaDamageSystem, "_damage_unit", function (func, self, aoe_damage_data)
@@ -329,8 +345,8 @@ function mod.notify_calculate_damage(self, ...)
 end
 
 --- ActionMeleeStart.client_owner_post_update dispatcher
--- Same hook-collision problem as IngameHud above: features that need to run after it (02_career_changes.lua,
--- Timed Block Long) register through mod:add_melee_start_post_update_function(fn)
+-- Same hook-collision problem as IngameHud above: features that need to run after it (04_es_questingknight.lua,
+-- 09_we_waywatcher.lua) register through mod:add_melee_start_post_update_function(fn)
 -- instead of calling mod:hook/hook_safe(ActionMeleeStart, "client_owner_post_update", ...) directly.
 -- fn(self, dt, t, world) runs after the original, in registration order.
 local _melee_start_post_update_functions = {}
