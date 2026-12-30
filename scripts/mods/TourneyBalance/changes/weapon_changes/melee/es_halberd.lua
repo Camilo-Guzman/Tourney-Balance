@@ -223,7 +223,7 @@ NewDamageProfileTemplates.tb_halberd_light_slash = { -- official: medium_slashin
 					1.5,
 					1,
 					0.75,
-					0.05, -- official: none
+					0.08, -- official: none
 				},
 				impact = {
 					0.9,

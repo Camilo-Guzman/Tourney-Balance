@@ -45,15 +45,6 @@ NewDamageProfileTemplates.hammer_and_tome_heavy_1_charged = {
 	},
 	default_target = "default_target_smiter_M",
 	shield_break = true,
-	targets = {
-		attack_template = "slashing_smiter",
-		boost_curve_coefficient = 2,
-		boost_curve_type = "smiter_curve",
-		power_distribution = {
-			attack = 0.4, -- 0.45
-			impact = 0.25, -- 0.35
-		},
-	},
 }
 
 -- More consistent Monk/Berserker damage

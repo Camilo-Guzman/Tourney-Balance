@@ -41,5 +41,5 @@ DamageProfileTemplates.arrow_machinegun.shield_break = false
 
 --Charged Shots
 DamageProfileTemplates.arrow_carbine_shortbow.default_target.power_distribution_near.attack = 0.44 -- 0.5
-DamageProfileTemplates.arrow_carbine_shortbow.default_target.power_distribution_near.far = 0.35	--0.4
+DamageProfileTemplates.arrow_carbine_shortbow.default_target.power_distribution_far.attack = 0.35 -- 0.3
 

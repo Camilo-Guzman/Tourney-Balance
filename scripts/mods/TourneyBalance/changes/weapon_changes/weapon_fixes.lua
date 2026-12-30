@@ -534,46 +534,6 @@ Weapons.two_handed_cog_hammers_template_1.actions.action_one.light_attack_up_rig
 	}
 }
 --Pushstab
-Weapons.two_handed_cog_hammers_template_1.actions.action_one.push.allowed_chain_actions = {
-	{
-		sub_action = "default",
-		start_time = 0.4,
-		action = "action_one",
-		release_required = "action_two_hold",
-		input = "action_one"
-	},
-	{
-		sub_action = "default",
-		start_time = 0.4,
-		action = "action_one",
-		release_required = "action_two_hold",
-		input = "action_one_hold"
-	},
-	{
-		sub_action = "light_attack_bopp",
-		start_time = 0.4,
-		action = "action_one",
-		end_time = 0.8,
-		input = "action_one_hold",
-		hold_required = {
-			"action_two_hold",
-			"action_one_hold"
-		}
-	},
-	{
-		sub_action = "default",
-		start_time = 0.4,
-		action = "action_two",
-		send_buffer = true,
-		input = "action_two_hold"
-	},
-	{
-		sub_action = "default",
-		start_time = 0.4,
-		action = "action_wield",
-		input = "action_wield"
-	}
-}
 Weapons.two_handed_cog_hammers_template_1.actions.action_one.light_attack_bopp.allowed_chain_actions = {
 	{
 		sub_action = "default_left",

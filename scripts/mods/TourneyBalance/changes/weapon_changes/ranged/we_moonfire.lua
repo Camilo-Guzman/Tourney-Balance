@@ -8,6 +8,8 @@ local buff_perks = require("scripts/unit_extensions/default_player_unit/buffs/se
 DamageProfileTemplates.we_deus_01_charged.default_target.power_distribution_near.attack = 0.75
 DamageProfileTemplates.we_deus_01_charged.default_target.power_distribution_far.attack = 0.75
 DamageProfileTemplates.we_deus_01_charged.default_target.boost_curve_coefficient_headshot = 1.75
+-- The game only reads armor_modifier_far if armor_modifier_near exists too
+DamageProfileTemplates.we_deus_01_charged.armor_modifier_near = DamageProfileTemplates.we_deus_01_charged.armor_modifier
 DamageProfileTemplates.we_deus_01_charged.armor_modifier.attack[1] = 1.2
 DamageProfileTemplates.we_deus_01_charged.armor_modifier_far.attack[1] = 1.2
 DamageProfileTemplates.we_deus_01_charged.armor_modifier.attack[2] = 0.8
