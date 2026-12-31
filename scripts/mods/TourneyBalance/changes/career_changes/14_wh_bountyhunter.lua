@@ -122,7 +122,7 @@ mod_api.update_talent("wh_bountyhunter", 4, 2, {
 		"tb_wh2_cruel_fortune_crit_buff_removal",
 	},
 })
-mod_api.insert_text("victor_bountyhunter_passive_reduced_cooldown_desc_2", "Reduces the cooldown of Blessed Shots to 5 seconds. Gain a separate guaranteed critical strike every 5 seconds.")
+mod_api.insert_text("victor_bountyhunter_passive_reduced_cooldown_desc_2", "Reduces the cooldown of Blessed Shots to 5 seconds. Blessed Shot is no longer reduced on melee kill. Gain a separate guaranteed critical strike every 5 seconds.")
 
 --[[
 	Salvaged Ammunition

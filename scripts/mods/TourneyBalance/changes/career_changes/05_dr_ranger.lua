@@ -43,7 +43,7 @@ local random_utils = require("scripts/mods/TourneyBalance/_api/random_utils")
 
 		**Ranger's Parting Gift**
 		- Free bomb only applies to engineer bombs.
-		- The free engineer bomb stuns all enemies hit for 5 seconds (held in stagger, unable to act).
+		- The free engineer bomb stuns all enemies hit for 4 seconds (held in stagger, unable to act).
 		- Added pseudo-random 8% chance to drop engineer bombs with every Survivalist drop (bag size 50 with 4 winning tickets).
 	$END_TB
 ]]
@@ -419,7 +419,7 @@ mod_api.update_talent_buff_template("dwarf_ranger", "bardin_ranger_ability_free_
 
 local TB_FREE_BOMB_EXPLOSION = "tb_engineer_grenade_free"
 local TB_FREE_BOMB_SUB_ACTION = "tb_throw_free"
-local TB_FREE_BOMB_STUN_DURATION = 5
+local TB_FREE_BOMB_STUN_DURATION = 4
 
 local free_bomb_explosion = table.clone(ExplosionTemplates.engineer_grenade)
 free_bomb_explosion.name = TB_FREE_BOMB_EXPLOSION

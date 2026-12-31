@@ -178,7 +178,7 @@ end)
 mod_api.update_talent_buff_template("wood_elf", "kerillian_thorn_sister_poison_on_hit", {
 	buff_func = "tb_thorn_sister_add_melee_poison", -- thorn_sister_add_melee_poison
 })
-mod_api.insert_text("career_passive_desc_we_thornsister_a_2", "Melee attacks against man-sized enemies apply a Poison that deals damage and increases damage suffered by 8% for 10 seconds. Melee headshots apply it to all enemies.")
+mod_api.insert_text("career_passive_desc_we_thornsister_a_2", "Melee attacks against man-sized enemies apply a Poison that deals damage and increases damage suffered by 8% for 10 seconds. Max 1 stack. Melee headshots apply it to all enemies.")
 
 --[[
 
@@ -369,12 +369,10 @@ local RECURSIVE_TOXIN_MAX_STACKS = 3 -- 2
 
 BuffTemplates[RECURSIVE_TOXIN_POISON].buffs[1].max_stacks = RECURSIVE_TOXIN_MAX_STACKS
 mod_api.update_talent("we_thornsister", 5, 1, {
-	description_values = {
-		{
-			value = RECURSIVE_TOXIN_MAX_STACKS,
-		},
-	},
+	description = "kerillian_thorn_sister_double_poison_desc",
+	description_values = {},
 })
+mod_api.insert_text("kerillian_thorn_sister_double_poison_desc", "Blackvenom effects can now stack. Max 2 stacks.")
 
 --[[
 	Repel
@@ -621,7 +619,7 @@ SpawnUnitTemplates.thornsister_thorn_wall_unit = {
 		end
 	end
 }
-mod_api.insert_text("kerillian_thorn_sister_tanky_wall_desc_2", "Increase the width of the Thorn Wall and duration to 10 seconds.\n\nWeapon special: Toggles Thornbed, slowing enemies inside by 50%% for 10 seconds and applying max Blackvenom stacks.")
+mod_api.insert_text("kerillian_thorn_sister_tanky_wall_desc_2", "Increase the width of the Thorn Wall and duration to 10 seconds.\n\nWeapon special: Toggles Thornbed, slowing enemies inside by 50%% for 10 seconds and applying max stacks of max stacks of Blackvenom Poison.")
 
 -- Slows/poisons enemies in flat walls via the wall's per-tick update. Kept last so failing hook can't stop rest of section loading.
 local tb_flat_wall_last_check_t = setmetatable({}, { __mode = "k" })
@@ -717,10 +715,10 @@ thorn_wall_push_data.stagger_impact[5] = stagger_types.medium
 --[[
 	Blackvenom Thicket
 ]]
-mod_api.insert_text("kerillian_thorn_sister_debuff_wall_desc_2", "Thornwake instead causes roots to burst from the ground, stunning enemies for 4 seconds and applying max Blackvenom stacks.")
+mod_api.insert_text("kerillian_thorn_sister_debuff_wall_desc_2", "Thornwake instead causes roots to burst from the ground, stunning enemies for 3 seconds and applying max stacks of Blackvenom Poison.")
 
 -- Stun every enemy hit (shared hooks in TourneyBalance.lua)
-local BLACKVENOM_STUN_DURATION = 4
+local BLACKVENOM_STUN_DURATION = 3
 
 mod:add_explosion_stun("we_thornsister_career_skill_explosive_wall_explosion", BLACKVENOM_STUN_DURATION)
 mod:add_explosion_stun("we_thornsister_career_skill_explosive_wall_explosion_improved", BLACKVENOM_STUN_DURATION)

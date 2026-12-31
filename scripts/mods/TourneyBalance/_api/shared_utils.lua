@@ -73,7 +73,7 @@ function shared_utils.reduce_cooldown_percent_on_owner(unit, fraction)
     local unit_id = network_manager:unit_game_object_id(unit)
 
     if unit_id then
-        network_manager.network_transmit:send_rpc("rpc_reduce_activated_ability_cooldown_percent", owner_player:network_id(), unit_id, fraction, 1, false)
+        network_manager.network_transmit:send_rpc("rpc_reduce_activated_ability_cooldown_percent", owner_player:network_id(), unit_id, fraction, 1, false, false) -- ability_id, ignore_paused, use_original_max (required since 6.14)
     end
 end
 

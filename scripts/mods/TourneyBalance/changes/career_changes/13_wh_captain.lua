@@ -148,13 +148,13 @@ mod_api.insert_text("victor_witchhunter_dodge_range_desc", "Increases dodge rang
 --[[
 	Always Prepared
 ]]
-mod_api.update_talent_buff_template("witch_hunter", "victor_witchhunter_max_ammo", {
-	multiplier = 0.5, -- 0.3
-})
+--mod_api.update_talent_buff_template("witch_hunter", "victor_witchhunter_max_ammo", {
+--	multiplier = 0.3, -- 0.3
+--})
 mod_api.insert_talent_buff_template("witch_hunter", "tb_victor_witchhunter_reload_speed", {
 	stat_buff = "reload_speed",
 	max_stacks = 1,
-	multiplier = -0.5, -- 50% faster
+	multiplier = -0.3, -- 50% faster
 })
 mod_api.update_talent("wh_captain", 5, 3, {
 	description_values = {},
@@ -163,7 +163,7 @@ mod_api.update_talent("wh_captain", 5, 3, {
 		"tb_victor_witchhunter_reload_speed",
 	},
 })
-mod_api.insert_text("victor_witchhunter_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 50%.")
+mod_api.insert_text("victor_witchhunter_max_ammo_desc", "Increases max ammunition by 30% and reload speed by 30%.")
 
 --[[
 	I Shall Judge You All

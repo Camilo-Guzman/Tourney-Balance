@@ -33,7 +33,9 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Headshot kills grant half the cooldown regeneration (50%) for 3s.
 
 		**Bloodfletcher**
-		- Headshot kills on Elites and Specials refund 5% ammo (half of the backstab refund).
+		- Reduced ammo refund to 5% (from 10%).
+		- Added a 2s cooldown to the ammo refund.
+		- Headshot kills on Elites and Specials refund 2.5% ammo (half of the backstab refund), sharing the cooldown.
 
 		**Blood Drinker**
 		- Critical hits also make all attacks uninterruptible for 5s.
@@ -208,7 +210,7 @@ mod_api.insert_career_passives("we_1", {
 	"tb_kerillian_shade_blur_crit_parry",
 	"tb_kerillian_shade_blur_crit_consumer",
 })
-mod_api.insert_text("career_passive_desc_we_1d_2", "Parrying an attack makes the next melee attack within 3.5 seconds a guaranteed critical strike. Quickly dodging after a parry increases the speed of that dodge by 50%, disorients attacking enemies and lets Kerillian pass through enemies for 2 seconds.")
+mod_api.insert_text("career_passive_desc_we_1d_2", "Parrying an attack makes the next melee attack within 3.5 seconds a guaranteed critical strike. Quickly dodging after a parry increases the speed of that dodge by 50%, disorients attacking enemies (excluding Lords and Bosses) and lets Kerillian pass through enemies for 2 seconds.")
 
 --[[
 	Wicked Strike
@@ -368,10 +370,22 @@ mod_api.insert_text("kerillian_shade_backstabs_cooldown_regeneration_desc", "Kil
 --[[
 	Bloodfletcher
 ]]
--- Vanilla shade_backstab_ammo_gain (10% ammo or energy on backstab kills against Elites and Specials), with half the
--- refund on headshot kills
+-- Vanilla shade_backstab_ammo_gain (ammo or energy on backstab kills against Elites and Specials), with half the refund
+-- on headshot kills and a cooldown shared by both
+mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_shade_backstabs_replenishes_ammunition_cooldown", {
+	icon = "kerillian_shade_backstabs_replenishes_ammunition",
+	duration = 2,
+})
 mod_api.insert_proc_function("tb_shade_ammo_gain_on_kill", function (owner_unit, buff, params)
-	if not ALIVE[owner_unit] then
+	local player = Managers.player:owner(owner_unit)
+
+	if not ALIVE[owner_unit] or not player or player.remote then
+		return
+	end
+
+	local buff_extension = ScriptUnit.extension(owner_unit, "buff_system")
+
+	if buff_extension:has_buff_type("tb_kerillian_shade_backstabs_replenishes_ammunition_cooldown") then
 		return
 	end
 
@@ -395,16 +409,18 @@ mod_api.insert_proc_function("tb_shade_ammo_gain_on_kill", function (owner_unit,
 	if energy_extension and energy_extension:get_current() < energy_extension:get_max() then
 		energy_extension:add_energy(fraction * energy_extension:get_max())
 	end
+
+	buff_extension:add_buff("tb_kerillian_shade_backstabs_replenishes_ammunition_cooldown")
 end)
 mod_api.update_talent_buff_template("wood_elf", "kerillian_shade_backstabs_replenishes_ammunition", {
 	buff_func = "tb_shade_ammo_gain_on_kill", -- "shade_backstab_ammo_gain"
-	bonus_fraction = 0.1, -- 0.1
-	headshot_bonus_fraction = 0.05,
+	bonus_fraction = 0.05, -- 0.1
+	headshot_bonus_fraction = 0.025,
 })
 mod_api.update_talent("we_shade", 4, 3, {
 	description_values = {},
 })
-mod_api.insert_text("kerillian_shade_backstabs_replenishes_ammunition_desc_4", "Killing an Elite or Special with a backstab restores 10% of maximum ammunition. Headshot kills restore half the amount.")
+mod_api.insert_text("kerillian_shade_backstabs_replenishes_ammunition_desc_4", "Killing an Elite or Special with a backstab restores 5% of maximum ammunition. Headshot kills restore half the amount. 2 second cooldown.")
 
 --[[
 	Blood Drinker

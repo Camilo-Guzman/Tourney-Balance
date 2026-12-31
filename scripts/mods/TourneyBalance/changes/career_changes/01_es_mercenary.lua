@@ -182,13 +182,13 @@ mod_api.update_talent("es_mercenary", 5, 2, { -- update description
 --[[
 	Black Market Supplies
 ]]
-mod_api.update_talent_buff_template("empire_soldier", "markus_mercenary_max_ammo", {
-	multiplier = 0.5, -- 0.3
-})
+--mod_api.update_talent_buff_template("empire_soldier", "markus_mercenary_max_ammo", {
+--	multiplier = 0.3, -- 0.3
+--})
 mod_api.insert_talent_buff_template("empire_soldier", "tb_markus_mercenary_reload_speed", {
 	stat_buff = "reload_speed",
 	max_stacks = 1,
-	multiplier = -0.5, -- 30% faster
+	multiplier = -0.3, -- 30% faster
 })
 mod_api.update_talent("es_mercenary", 5, 3, {
 	description_values = {},
@@ -197,7 +197,7 @@ mod_api.update_talent("es_mercenary", 5, 3, {
 		"tb_markus_mercenary_reload_speed",
 	},
 })
-mod_api.insert_text("markus_mercenary_max_ammo_desc", "Increases max ammunition by 50% and reload speed by 50%.")
+mod_api.insert_text("markus_mercenary_max_ammo_desc", "Increases max ammunition by 30% and reload speed by 30%.")
 
 --[[
 	On Yer Feet, Mates!
