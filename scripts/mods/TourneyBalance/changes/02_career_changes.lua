@@ -2,7 +2,7 @@ local mod = get_mod("TourneyBalance")
 local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/01_es_mercenary") -- ok
-mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/02_es_huntsman") -- ok
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/02_es_huntsman") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/03_es_knight") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/04_es_questingknight") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/05_dr_ranger") -- ok
@@ -20,135 +20,16 @@ mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/16_wh_priest") --
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/17_bw_adept") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/18_bw_scholar") -- ok
 mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/19_bw_unchained") -- ok
-mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer") -- ok
-
---[[
-	Timed Block Long
-]]
--- Adds longer timed block window for Shade Blur with 0.75s window, instead of 0.5s.
-table.insert(ProcEvents, "on_timed_block_long")
--- GenericStatusExtension.init sets status fields
-mod:hook_safe(GenericStatusExtension, "init", function (self, extension_init_context, unit, extension_init_data)
-	self.timed_block_long = nil
-end)
--- ActionBlock.client_owner_start_action only needs to set timed_block_long once
-mod:hook_safe(ActionBlock, "client_owner_start_action", function (self, new_action, t)
-	self._status_extension.timed_block_long = t + 0.75
-end)
--- Efficient check using ActionMeleeStart.client_owner_post_update setting timed_block first.
--- Registered through the dispatcher in TourneyBalance.lua, runs after the original.
-mod:add_melee_start_post_update_function(function (self, dt, t, world)
-	local status_extension = self.status_extension
-	
-	if status_extension.timed_block == t + 0.5 then
-		status_extension.timed_block_long = t + 0.75
-	end
-end)
--- full override so on_timed_block_long check can run before self:add_fatigue_points(...)
-mod:hook_origin(GenericStatusExtension, "blocked_attack", function (self, fatigue_type, attacking_unit, fatigue_point_costs_multiplier, improved_block, attack_direction)
-	local unit = self.unit
-	local inventory_extension = self.inventory_extension
-	local equipment = inventory_extension:equipment()
-	local blocking_unit = nil
-
-	self:set_has_blocked(true)
-
-	local player = self.player
-
-	if player then
-		local buff_extension = self.buff_extension
-		local all_blocks_parry_buff = "power_up_deus_block_procs_parry_exotic"
-		local all_blocks_parry = buff_extension:has_buff_type(all_blocks_parry_buff)
-		local is_timed_block = false
-		local t = Managers.time:time("game")
-
-		if self.timed_block and (t < self.timed_block or all_blocks_parry) then
-			buff_extension:trigger_procs("on_timed_block", attacking_unit)
-			is_timed_block = true
-		end
-
-		-- Timed block long check
-		if self.timed_block_long and (t < self.timed_block_long or all_blocks_parry) then
-			buff_extension:trigger_procs("on_timed_block_long", attacking_unit)
-			is_timed_block = true
-		end
-
-		if not player.remote then
-			local first_person_extension = ScriptUnit.extension(unit, "first_person_system")
-			local first_person_unit = first_person_extension:get_first_person_unit()
-
-			if Managers.state.controller_features and player.local_player then
-				Managers.state.controller_features:add_effect("rumble", {
-					rumble_effect = "block"
-				})
-			end
-
-			blocking_unit = equipment.right_hand_wielded_unit or equipment.left_hand_wielded_unit
-			local weapon_template_name = equipment.wielded.template or equipment.wielded.temporary_template
-			local weapon_template = WeaponUtils.get_weapon_template(weapon_template_name)
-
-			if is_timed_block then
-				first_person_extension:play_hud_sound_event("Play_player_parry_success", nil, false)
-			end
-
-			self:add_fatigue_points(fatigue_type, attacking_unit, blocking_unit, fatigue_point_costs_multiplier, is_timed_block)
-
-			local parry_reaction = "parry_hit_reaction"
-
-			if improved_block then
-				local amount = PlayerUnitStatusSettings.fatigue_point_costs[fatigue_type]
-
-				if amount <= 2 and (attack_direction == "left" or attack_direction == "right") then
-					parry_reaction = "parry_deflect_" .. attack_direction
-				end
-
-				local block_arc_event = (weapon_template and weapon_template.sound_event_block_within_arc) or "Play_player_block_ark_success"
-
-				first_person_extension:play_hud_sound_event(block_arc_event, nil, false)
-			else
-				local wwise_world = Managers.world:wwise_world(self.world)
-				local enemy_pos = POSITION_LOOKUP[attacking_unit]
-
-				if enemy_pos then
-					local player_pos = first_person_extension:current_position()
-					local dir_to_enemy = Vector3.normalize(enemy_pos - player_pos)
-
-					WwiseWorld.trigger_event(wwise_world, "Play_player_combat_out_of_arc_block", player_pos + dir_to_enemy)
-				end
-			end
-
-			Unit.animation_event(first_person_unit, parry_reaction)
-			QuestSettings.handle_bastard_block(unit, attacking_unit, true)
-		else
-			blocking_unit = equipment.right_hand_wielded_unit_3p or equipment.left_hand_wielded_unit_3p
-
-			QuestSettings.handle_bastard_block(unit, attacking_unit, true)
-			Unit.animation_event(unit, "parry_hit_reaction")
-		end
-
-		Managers.state.entity:system("play_go_tutorial_system"):register_block()
-		Managers.state.achievement:trigger_event("player_blocked_attack", player, attacking_unit)
-	end
-
-	if blocking_unit then
-		local unit_pos = POSITION_LOOKUP[blocking_unit]
-		local unit_rot = Unit.world_rotation(blocking_unit, 0)
-		local particle_position = unit_pos + Quaternion.up(unit_rot) * Math.random() * 0.5 + Quaternion.right(unit_rot) * 0.1
-
-		World.create_particles(self.world, "fx/wpnfx_sword_spark_parry", particle_position)
-	end
-end)
+mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_old") -- ok
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer") -- ok
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_charge")
+--mod:dofile("scripts/mods/TourneyBalance/changes/career_changes/20_bw_necromancer_desummon")
 
 --[[
 
 	Fixes
 
 ]]
--- Explosion kill credit fix
-mod:hook_safe(PlayerProjectileHuskExtension, "init", function (self, extension_init_data)
-	self.owner_unit = extension_init_data.owner_unit
-end)
-
 -- Fix early explosion from getting disabled
 -- Removes the forced self:explode() when exiting PlayerCharacterStateOverchargeExploding without having exploded yet.
 mod:hook_origin(PlayerCharacterStateOverchargeExploding, "on_exit", function (self, unit, input, dt, context, t, next_state)

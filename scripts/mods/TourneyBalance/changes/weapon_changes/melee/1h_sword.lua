@@ -10,6 +10,8 @@ Weapons.one_handed_swords_template_1.dodge_count = 4
 --DamageProfileTemplates.light_slashing_linesman_finesse.targets[1].power_distribution.attack = 0.2
 --DamageProfileTemplates.light_slashing_linesman_finesse.targets[2].power_distribution.attack = 0.15
 --DamageProfileTemplates.light_slashing_linesman_finesse.default_target.power_distribution.attack = 0.125
+Weapons.one_handed_swords_template_1.actions.action_one.light_attack_left.damage_profile = "tb_1h_sword_light_1_2"
+Weapons.one_handed_swords_template_1.actions.action_one.light_attack_right.damage_profile = "tb_1h_sword_light_1_2"
 -- changed: armor_modifier.attack[1] 1 -> 0.7
 -- changed: critical_strike.attack_armor_power_modifer[1] 1 -> 0.93
 -- changed: critical_strike.attack_armor_power_modifer[2] 0.5 -> 0.147

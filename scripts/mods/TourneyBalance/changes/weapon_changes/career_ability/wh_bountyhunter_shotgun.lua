@@ -1,27 +1,26 @@
 local mod = get_mod("TourneyBalance")
 
 --[[
-    Bounty Shotgun ability FF reduction
+    Bounty Shotgun ability: no friendly fire (index 4 = player armor), everything else stays official
 ]]
-DamageProfileTemplates.shot_shotgun_ability.critical_strike.attack_armor_power_modifer = { 1, 0.1, 0.2, 0, 1, 0.025 }
-DamageProfileTemplates.shot_shotgun_ability.critical_strike.impact_armor_power_modifer = { 1, 0.5, 200, 0, 1, 0.05 }
-DamageProfileTemplates.shot_shotgun_ability.armor_modifier_near.attack = { 1, 0.1, 0.2, 0, 1, 0 }
-DamageProfileTemplates.shot_shotgun_ability.armor_modifier_near.impact = { 1, 0.5, 200, 0, 1, 0 }
-DamageProfileTemplates.shot_shotgun_ability.armor_modifier_far.attack = { 1, 0, 0.2, 0, 1, 0 }
-DamageProfileTemplates.shot_shotgun_ability.armor_modifier_far.impact = { 1, 0.5, 200, 0, 1, 0 }
+local shotgun_ability = DamageProfileTemplates.shot_shotgun_ability
+
+shotgun_ability.critical_strike.attack_armor_power_modifer[4] = 0 -- 0.5
+shotgun_ability.critical_strike.impact_armor_power_modifer[4] = 0 -- 0.25
+shotgun_ability.armor_modifier_near.attack[4] = 0 -- 0.4
+shotgun_ability.armor_modifier_near.impact[4] = 0 -- 0.25
+shotgun_ability.armor_modifier_far.attack[4] = 0 -- 0.25
+shotgun_ability.armor_modifier_far.impact[4] = 0 -- 0.25
 
 --[[
-    Indiscriminate Blast pellets: massive (explosion) stagger on every pellet
+    Indiscriminate Blast pellets: same profile with massive (explosion) stagger on every pellet
 ]]
-NewDamageProfileTemplates.tb_shot_shotgun_ability_blast = table.clone(DamageProfileTemplates.shot_shotgun_ability)
+NewDamageProfileTemplates.tb_shot_shotgun_ability_blast = table.clone(shotgun_ability)
 
 local blast_pellets = NewDamageProfileTemplates.tb_shot_shotgun_ability_blast
 
 blast_pellets.critical_strike.impact_armor_power_modifer = { 100, 100, 200, 0, 100, 100 } -- { 1, 0.5, 200, 0, 1, 0.05 }
-blast_pellets.armor_modifier_near.impact = { 100, 100, 200, 0, 100, 100 } -- { 1, 0.5, 200, 0, 1, 0 }
+blast_pellets.armor_modifier_near.impact = { 100, 100, 200, 0, 100, 100 } -- { 1, 0.5, 100, 0, 1, 0 }
 blast_pellets.armor_modifier_far.impact = { 100, 100, 200, 0, 100, 100 } -- { 1, 0.5, 200, 0, 1, 0 }
 blast_pellets.default_target.power_distribution_near.impact = 100 -- 0.5
-blast_pellets.default_target.power_distribution_far.impact = 100 -- 0.25
--- Infinite cleave: pellets pass through every enemy in line (armored and shielded enemies via the process_projectile_hit hook in 14_wh_bountyhunter.lua)
-blast_pellets.cleave_distribution = { attack = 100, impact = 100 } -- { attack = 0.3, impact = 0.3 }
-
+blast_pellets.default_target.power_distribution_far.impact = 100 -- 0.05

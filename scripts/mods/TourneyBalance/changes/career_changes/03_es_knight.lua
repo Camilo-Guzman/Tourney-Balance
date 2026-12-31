@@ -10,9 +10,6 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Ult blast radius buffed to 4 (from 3) for all ults.
 
 		### Passives
-		**Protective Presence**
-		- Aura radius increased to 10 (from 5).
-
 		**CDR on Damage Taken**
 		- Reduced ult cooldown gain on damage taken to 0.35 (from 0.5).
 
@@ -26,14 +23,8 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		**Rock of Reikland**
 		- Removes range limit for Protective Presence
 		- Increased block cost reduction to 30% (from 20%)
-		- Added 30% stamina recovery
-
-		**That's Bloody Teamwork!**
-		- Grants 3.33% damage reduction per nearby ally (up to 3).
-		- Range increased to 10 (from 5).
 
 		**Comrades in Arms**
-		- Range increased to 10 (from 5).
 		- Closest player mode (green outline).
 		- Guard select team mate mode (green outline with number).
 		- If the selected team mate leaves the range, the closest ally is guarded instead (red outline with number) until they return.
@@ -88,17 +79,11 @@ end)
 
 ]]
 --[[
-	Protective Presence
+	Ult CD on Taking Damage
 ]]
--- Increase aura range - Repeat for all lvl 20 talents, because game creates snapshot of original values at load time
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_passive", {
-	range = 10 -- 5
+mod_api.update_talent_buff_template("empire_soldier", "markus_knight_ability_cooldown_on_damage_taken", {
+	bonus = 0.35 -- 0.5
 })
--- Nerf of aura damage reduction - Repeat for all lvl 20 talents, because game creates snapshot of original values at load time
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_passive_defence_aura", {
-	multiplier = -0.15
-})
-mod_api.insert_text("career_passive_desc_es_2a_2", "Aura that reduces damage taken by 15%")
 
 --[[
 	Rock of Reikland - global passive
@@ -114,12 +99,6 @@ mod_api.insert_talent_buff_template("empire_soldier", ROCK_OF_REIKLAND_BUFF, {
 		icon = "markus_knight_passive_block_cost_aura",
 	},
 	{
-		name = "tb_markus_knight_rock_of_reikland_stamina_regen",
-		max_stacks = 1,
-		stat_buff = "fatigue_regen",
-		multiplier = 0.3,
-	},
-	{
 		name = "tb_markus_knight_rock_of_reikland_damage_taken",
 		max_stacks = 1,
 		stat_buff = "damage_taken",
@@ -127,7 +106,6 @@ mod_api.insert_talent_buff_template("empire_soldier", ROCK_OF_REIKLAND_BUFF, {
 	},
 })
 
--- Same pattern as Sister of the Thorn's team auras (range = 100)
 mod_api.update_talent_buff_template("empire_soldier", "markus_knight_passive_block_cost_aura", {
 	buff_to_add = ROCK_OF_REIKLAND_BUFF,
 	update_func = "activate_buff_on_distance",
@@ -138,26 +116,7 @@ mod_api.update_talent("es_knight", 4, 1, {
 	description = "tb_markus_knight_rock_of_reikland_desc",
 	description_values = {},
 })
-mod_api.insert_text("tb_markus_knight_rock_of_reikland_desc", "Protective Presence is always active and grants 30% block cost reduction and 30% stamina regeneration.")
-
---[[
-	That's Bloody Teamwork - Adjustment from Passive
-]]
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_damage_taken_ally_proximity", {
-	buff_to_add = "markus_knight_damage_taken_ally_proximity_buff",
-	range = 10, -- 5
-	update_func = "activate_party_buff_stacks_on_ally_proximity", -- TODO: Check - Removed proc function, might break, replaced buff.range replaced w/ template.range
-	chunk_size = 1,
-	max_stacks = 3,
-	remove_buff_func = "remove_party_buff_stacks"
-})
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_damage_taken_ally_proximity_buff", {
-	multiplier = -0.0333 -- -0.05
-})
-mod_api.update_talent("es_knight", 4, 2, { -- update description
-	description_values = {},
-})
-mod_api.insert_text("markus_knight_damage_taken_ally_proximity_desc_2", "Reduces damage taken by 3.33% for each nearby.")
+mod_api.insert_text("tb_markus_knight_rock_of_reikland_desc", "Protective Presence is always active and grants 30% block cost reduction.")
 
 --[[
 	Comrades in Arms - Adjustment from Passive
@@ -180,7 +139,8 @@ mod_api.update_talent("es_knight", 4, 3, { -- update description
 })
 mod_api.insert_text("markus_knight_guard_desc", "Kruber gains 10.0% increased power. The closest ally to Kruber gains 50.0% damage reduction and 10.0% increased power. Passive aura from Protective Presence no longer affects allies.\n\nUse weapon inspect to cycle between guarding a select team mate or the closest one. While the selected team mate is out of range, the closest ally is guarded instead.")
 
--- owner_unit -> { mode = "closest" | "manual", index = N (1-based into teammate_indices), indicator_stack_ids }
+-- owner_unit -> { mode = "closest" | "manual", index = N (1-based into the sorted teammates), target_player_id, indicator_stack_ids }
+-- The selected teammate's player id is cached, so the guard update doesn't rebuild the sorted list every tick.
 local comrades_in_arms_cycle = {}
 
 -- Stable, deterministic ordering
@@ -188,12 +148,13 @@ local function tb_get_comrades_in_arms_teammates(owner_unit)
 	local players = Managers.player:players()
 	local teammates = {}
 
-	for _, player in pairs(players) do
+	for player_id, player in pairs(players) do
 		if player.player_unit ~= owner_unit then
 			local sort_key = tostring(player:network_id()) .. "_" .. tostring(player:local_player_id())
 
 			teammates[#teammates + 1] = {
 				player = player,
+				player_id = player_id,
 				sort_key = sort_key,
 			}
 		end
@@ -239,9 +200,14 @@ mod_api.insert_buff_function("tb_cycle_comrades_in_arms_target", function (owner
 		return
 	end
 
+	-- A press can still arrive right after the talent was swapped away
+	if not ScriptUnit.extension(owner_unit, "buff_system"):has_buff_type("markus_knight_guard") then
+		return
+	end
+
 	local teammates = tb_get_comrades_in_arms_teammates(owner_unit)
 
-	if not teammates or #teammates == 0 then
+	if #teammates == 0 then
 		return
 	end
 
@@ -266,6 +232,10 @@ mod_api.insert_buff_function("tb_cycle_comrades_in_arms_target", function (owner
 			state.index = 0
 		end
 	end
+
+	local target_entry = teammates[state.index] -- nil in closest mode
+
+	state.target_player_id = target_entry and target_entry.player_id
 
 	tb_update_comrades_in_arms_indicator(owner_unit, state)
 end)
@@ -413,9 +383,8 @@ mod_api.insert_buff_function("tb_activate_buff_on_selected_or_closest", function
 	local buff_to_add = buff.template.buff_to_add
 	local buff_system = Managers.state.entity:system("buff_system")
 	local current_unit = buff.current_unit
-	local teammates = tb_get_comrades_in_arms_teammates(owner_unit)
-	local target_entry = teammates[state.index]
-	local target_unit = target_entry and target_entry.player.player_unit
+	local target_player = Managers.player:player_from_unique_id(state.target_player_id)
+	local target_unit = target_player and target_player.player_unit
 
 	-- The selected teammate died or their slot is gone (disconnected) - auto-revert to closest
 	-- instead of silently buffing nobody until the player manually cycles back.
@@ -476,27 +445,26 @@ mod_api.insert_buff_function("tb_activate_buff_on_selected_or_closest", function
 	end
 end)
 
+-- Talent swapped away (or the Knight is gone): also reset to closest mode, which clears the indicator
+mod_api.insert_buff_function("tb_remove_comrades_in_arms", function (owner_unit, buff, params)
+	BuffFunctionTemplates.functions.remove_aura_buff(owner_unit, buff, params)
+
+	local state = comrades_in_arms_cycle[owner_unit]
+
+	if state then
+		comrades_in_arms_cycle[owner_unit] = nil
+		state.mode = "closest"
+
+		tb_update_comrades_in_arms_indicator(owner_unit, state)
+	end
+end)
+
 mod_api.update_talent_buff_template("empire_soldier", "markus_knight_guard_defence", {
-	buff_to_add = "markus_knight_guard_defence_buff",
-	stat_buff = "damage_taken",
-	update_func = "tb_activate_buff_on_selected_or_closest",
-	remove_buff_func = "remove_aura_buff",
-	range = 10 -- 5
+	update_func = "tb_activate_buff_on_selected_or_closest", -- "activate_buff_on_closest_distance"
 })
 mod_api.update_talent_buff_template("empire_soldier", "markus_knight_guard", {
-	buff_to_add = "markus_knight_passive_power_increase_buff",
-	stat_buff = "power_level",
-	remove_buff_func = "remove_aura_buff",
-	icon = "markus_knight_passive_power_increase",
-	update_func = "tb_activate_buff_on_selected_or_closest",
-	range = 10 -- 5
-})
-
---[[
-	Unlisted: Ult CD on Taking Damage
-]]
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_ability_cooldown_on_damage_taken", {
-	bonus = 0.35 -- 0.5
+	update_func = "tb_activate_buff_on_selected_or_closest", -- "activate_buff_on_closest_distance"
+	remove_buff_func = "tb_remove_comrades_in_arms", -- "remove_aura_buff"
 })
 
 --[[
@@ -543,8 +511,18 @@ mod_api.update_talent("es_knight", 2, 3, { -- update description
 	It's Hero Time
 ]]
 -- 15s ICD nerf
+-- The icon can be added by the server or locally, so it checks for the talent itself and goes away once it's swapped
+mod_api.insert_buff_function("tb_hero_time_ready_update", function (unit, buff, params)
+	local talent_extension = ScriptUnit.has_extension(unit, "talent_system")
+
+	if talent_extension and not talent_extension:has_talent("markus_knight_charge_reset_on_incapacitated_allies", "empire_soldier", true) then
+		ScriptUnit.extension(unit, "buff_system"):queue_remove_buff(buff.id)
+	end
+end)
 mod_api.insert_buff_template("tb_markus_knight_hero_time_ready_buff", {
 	icon = "markus_knight_movement_speed_on_incapacitated_allies",
+	update_func = "tb_hero_time_ready_update",
+	update_frequency = 1,
 })
 mod_api.insert_buff_template("tb_markus_knight_hero_time_cooldown_buff", {
 	icon = "markus_knight_movement_speed_on_incapacitated_allies",
@@ -581,48 +559,6 @@ mod_api.insert_buff_function("markus_hero_time_reset", function (player_unit, bu
 	buff_extension:add_buff("tb_markus_knight_hero_time_cooldown_buff")
 end)
 mod_api.insert_text("markus_knight_charge_reset_on_incapacitated_allies_desc", "Resets cooldown on Valiant Charge when an ally is incapacitated. 15 second cooldown.")
-
--- 10x cooldown regeneration until Valiant Charge is ready, instead of an instant reset (disabled)
---[==[
-mod_api.insert_buff_template("tb_markus_knight_hero_time_regen_buff", {
-	icon = "markus_knight_movement_speed_on_incapacitated_allies",
-	max_stacks = 1,
-	stat_buff = "cooldown_regen",
-	multiplier = 9, -- 1 + 9 = 10x regen speed
-	update_func = "tb_markus_hero_time_regen_update",
-})
-mod_api.insert_buff_function("tb_markus_hero_time_regen_update", function (player_unit, buff, params)
-	local career_extension = ScriptUnit.has_extension(player_unit, "career_system")
-
-	if not career_extension or career_extension:current_ability_cooldown(1) == 0 then
-		local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
-
-		if buff_extension then
-			buff_extension:queue_remove_buff(buff.id)
-		end
-	end
-end)
-mod_api.insert_buff_function("markus_hero_time_reset", function (player_unit, buff, params)
-	if not Unit.alive(player_unit) then
-		return
-	end
-
-	local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
-
-	if not buff_extension or buff_extension:has_buff_type("tb_markus_knight_hero_time_regen_buff") then
-	 	return
-	end
-
-	local career_extension = ScriptUnit.has_extension(player_unit, "career_system")
-
-	if not career_extension or career_extension:current_ability_cooldown(1) == 0 then
-		return
-	end
-
-	buff_extension:add_buff("tb_markus_knight_hero_time_regen_buff")
-end)
-mod_api.insert_text("markus_knight_charge_reset_on_incapacitated_allies_desc", "When an ally is incapacitated, Valiant Charge recharges 10 times faster until ready.")
-]==]
 
 -- Fix Hero Time not proccing if ally already disabled
 mod_api.insert_buff_function("markus_knight_movespeed_on_incapacitated_ally", function (owner_unit, buff, params)
@@ -705,28 +641,3 @@ mod_api.update_talent("es_knight", 6, 1, {
 	},
 })
 mod_api.insert_text("markus_knight_ability_invulnerability_desc", "Valiant Charge makes Kruber immune to damage for %s seconds.")
-
---[[
-	Bull of Ostland
-]]
--- Attack speed buff from ult hits lasts 15s (from 10s)
-mod_api.update_talent_buff_template("empire_soldier", "markus_knight_ability_attack_speed_enemy_hit_buff", {
-	duration = 10 -- 10
-})
-mod_api.update_talent("es_knight", 6, 3, { -- update description (update_talent replaces the whole list, so all three values are listed)
-	description_values = {
-		{
-			value_type = "percent",
-			value = 0.03, -- buff_tweak_data.markus_knight_ability_attack_speed_enemy_hit_buff.multiplier
-		},
-		{
-			value = 10, -- 10, buff_tweak_data.markus_knight_ability_attack_speed_enemy_hit_buff.duration
-		},
-		{
-			value = 10, -- buff_tweak_data.markus_knight_ability_attack_speed_enemy_hit_buff.max_stacks
-		},
-	},
-})
-
-
-

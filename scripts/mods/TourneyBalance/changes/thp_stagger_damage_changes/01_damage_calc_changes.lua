@@ -449,10 +449,9 @@ end
 -- Exposed for dev tools
 mod.tb_do_damage_calculation = do_damage_calculation
 
--- Shade's Murderous Prowess and Ruthless Precision caps: the first 2 enemies an attack hits, 1 per hand on dual
+-- Shade's Murderous Prowess cap: the first 2 enemies an attack hits, 1 per hand on dual
 -- weapons (shared_utils.is_within_attack_target_cap)
 local MURDEROUS_PROWESS_MAX_TARGETS = 2
-local RUTHLESS_PRECISION_MAX_TARGETS = 2
 
 mod:hook_origin(DamageUtils, "calculate_damage", function (damage_output, target_unit, attacker_unit, hit_zone_name, original_power_level, boost_curve, boost_damage_multiplier, is_critical_strike, damage_profile, target_index, backstab_multiplier, damage_source)
 	local difficulty_settings = Managers.state.difficulty:get_difficulty_settings()
@@ -505,13 +504,9 @@ mod:hook_origin(DamageUtils, "calculate_damage", function (damage_output, target
 		has_crit_head_shot_killing_blow_perk = buff_extension:has_buff_perk("crit_headshot_killing_blow")
 		has_crit_backstab_killing_blow_perk = buff_extension:has_buff_perk("crit_backstab_killing_blow")
 
-		local is_melee = damage_profile and (damage_profile.charge_value == "light_attack" or damage_profile.charge_value == "heavy_attack")
-
-		-- Shade's Ruthless Precision: melee headshots on the first RUTHLESS_PRECISION_MAX_TARGETS enemies an attack hits
-		-- count as backstabs (_check_backstab doesn't know the hit zone). Sound and on_backstab procs: 11_we_shade.lua
-		if breed and (not backstab_multiplier or backstab_multiplier <= 1) and is_melee and buff_extension:has_buff_perk("tb_headshot_counts_as_backstab") and DamageUtils.get_breed_damage_multiplier_type(breed, hit_zone_name) == "headshot"
-			and is_within_attack_target_cap(target_index, RUTHLESS_PRECISION_MAX_TARGETS, damage_source, damage_profile) then
-			backstab_multiplier = buff_extension:apply_buffs_to_value(1, "backstab_multiplier")
+		-- Captain's Riposte passive: without the Killing Shot talent (the vanilla perk), the crit headshot instakill only applies to charged attacks
+		if not has_crit_head_shot_killing_blow_perk and damage_profile and damage_profile.charge_value == "heavy_attack" then
+			has_crit_head_shot_killing_blow_perk = buff_extension:has_buff_perk("tb_charged_crit_headshot_killing_blow")
 		end
 
 		-- Shade's Murderous Prowess (the only source of this perk): the charged crit backstab instakill only applies to the
@@ -603,22 +598,6 @@ mod:hook_origin(DamageUtils, "calculate_damage", function (damage_output, target
 		if damage_profile and damage_profile.max_friendly_damage then
 			if calculated_damage > damage_profile.max_friendly_damage then
 				calculated_damage = damage_profile.max_friendly_damage
-			end
-		end
-	end
-
-	-- Templar's Knowledge/I Shall Judge You All
-	if calculated_damage and calculated_damage > 0 and attacker_unit and target_unit then
-		local attacker_talent_extension = ScriptUnit.has_extension(attacker_unit, "talent_system")
-
-		if attacker_talent_extension and attacker_talent_extension:has_talent("victor_witchhunter_improved_damage_taken_ping") then
-			local is_direct_hit = not (damage_profile and (damage_profile.is_dot or damage_profile.is_explosion))
-			if is_direct_hit then
-				local target_buff_extension = ScriptUnit.has_extension(target_unit, "buff_system")
-				-- Templars Knowledge
-				if target_buff_extension and target_buff_extension:has_buff_type("defence_debuff_enemies") and not (breed and breed.boss) then
-					calculated_damage = calculated_damage * 1.25
-				end
 			end
 		end
 	end

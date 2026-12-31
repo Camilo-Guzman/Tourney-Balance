@@ -16,6 +16,10 @@ Weapons.kerillian_waywatcher_career_skill_weapon.actions.action_career_hold.prio
 }
 
 -- Trueflight FF crit reduced
+local sniper_dropoff_ranges = {
+    dropoff_start = 30,
+    dropoff_end = 50
+}
 DamageProfileTemplates.arrow_sniper_trueflight = {
     charge_value = "projectile",
     no_stagger_damage_reduction_ranged = true,
@@ -90,7 +94,7 @@ DamageProfileTemplates.arrow_sniper_trueflight = {
             attack = 0.5,
             impact = 0.25
         },
-        range_dropoff_settings = sniper_dropoff_ranges
+        range_modifier_settings = sniper_dropoff_ranges
     },
 	friendly_fire_multiplier = 0.25
 }

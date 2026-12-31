@@ -192,6 +192,143 @@ mod:hook(DamageUtils, "create_explosion", function (func, ...)
     return _create_explosion_chain(...)
 end)
 
+--- Explosion stuns (AreaDamageSystem._damage_unit + BTStaggerAction.run)
+-- Shared by Blackvenom Thicket (12_we_thornsister.lua) and Ranger's Parting Gift (05_dr_ranger.lua). Register through
+-- mod:add_explosion_stun(explosion_template_name, duration) instead of hooking either function again.
+-- Server only: enemies hit, bosses and lords included, are held in vanilla's stagger state for the duration.
+-- If the explosion didn't stagger them, one is forced via AiUtils.stagger (skips immunity checks).
+-- Hooks BTStaggerAction.run rather than stagger_time, which some breeds overwrite.
+-- Climbing / in-vortex enemies (stagger_prohibited) aren't stunned.
+local stagger_types = require("scripts/utils/stagger_types")
+local _explosion_stun_durations = {}
+local _stun_end_t = setmetatable({}, { __mode = "k" })
+local _forced_stagger_types = {} -- breed name -> stagger type, or false
+
+function mod.add_explosion_stun(self, explosion_template_name, duration)
+    _explosion_stun_durations[explosion_template_name] = duration
+end
+
+local function has_stagger_anims(stagger_anims, stagger_type)
+    local anims = stagger_anims and stagger_anims[stagger_type]
+    local fwd = anims and anims.fwd
+
+    return fwd ~= nil and #fwd > 0
+end
+
+-- Explosion stagger, else heavy. Empty anim tables (some boss types) would crash, so they don't count.
+local function get_forced_stagger_type(breed_name)
+    local cached = _forced_stagger_types[breed_name]
+
+    if cached == nil then
+        local breed_actions = BreedActions[breed_name]
+        local stagger_action = breed_actions and breed_actions.stagger
+        local stagger_anims = stagger_action and stagger_action.stagger_anims
+
+        if has_stagger_anims(stagger_anims, stagger_types.explosion) then
+            cached = stagger_types.explosion
+        elseif has_stagger_anims(stagger_anims, stagger_types.heavy) then
+            cached = stagger_types.heavy
+        else
+            cached = false
+        end
+
+        _forced_stagger_types[breed_name] = cached
+    end
+
+    return cached
+end
+
+-- optional_stagger_type: force this type instead of the strongest one. Enemies that can't play it (boss_staggers breeds for anything
+-- below explosion) aren't stunned at all.
+local function stun_enemy(hit_unit, attacker_unit, hit_direction, duration, optional_stagger_type)
+    local blackboard = BLACKBOARDS[hit_unit]
+
+    if not blackboard or not ScriptUnit.has_extension(hit_unit, "ai_system") then
+        return
+    end
+
+    local breed = blackboard.breed
+
+    if not breed or breed.is_hero or not Managers.state.side:is_enemy(attacker_unit, hit_unit) then
+        return
+    end
+
+    if optional_stagger_type then
+        local breed_actions = BreedActions[breed.name]
+        local stagger_action = breed_actions and breed_actions.stagger
+
+        if breed.boss_staggers and optional_stagger_type < stagger_types.explosion or not has_stagger_anims(stagger_action and stagger_action.stagger_anims, optional_stagger_type) then
+            return
+        end
+    end
+
+    local t = Managers.time:time("game")
+
+    _stun_end_t[hit_unit] = math.max(_stun_end_t[hit_unit] or 0, t + duration)
+
+    -- Already staggered: the run hook holds it
+    if blackboard.stagger then
+        return
+    end
+
+    local stagger_type = optional_stagger_type or get_forced_stagger_type(breed.name)
+
+    if not stagger_type then
+        return
+    end
+
+    local stagger_direction = Vector3.flat(hit_direction)
+
+    if Vector3.length_squared(stagger_direction) < 0.0001 then
+        stagger_direction = Vector3.flat(POSITION_LOOKUP[hit_unit] - POSITION_LOOKUP[attacker_unit])
+    end
+
+    local stagger_length = 1
+    local stagger_duration = 1 -- run hook sets the real length
+    local always_stagger = true
+
+    AiUtils.stagger(hit_unit, blackboard, attacker_unit, Vector3.normalize(stagger_direction), stagger_length, stagger_type, stagger_duration, nil, t, 1, always_stagger, false)
+end
+
+-- For stuns that don't come from an explosion (Blur, 11_we_shade.lua). Server only; pushed away from attacker_unit.
+function mod.stun_enemy(self, hit_unit, attacker_unit, duration, optional_stagger_type)
+    stun_enemy(hit_unit, attacker_unit, Vector3.zero(), duration, optional_stagger_type)
+end
+
+mod:hook(AreaDamageSystem, "_damage_unit", function (func, self, aoe_damage_data)
+    local stun_duration = self.is_server and _explosion_stun_durations[aoe_damage_data.explosion_template_name]
+
+    if not stun_duration then
+        return func(self, aoe_damage_data)
+    end
+
+    -- Read before func: the ring buffer entry gets reused
+    local hit_unit = aoe_damage_data.hit_unit
+    local attacker_unit = aoe_damage_data.attacker_unit
+    local hit_direction = aoe_damage_data.hit_direction:unbox()
+
+    func(self, aoe_damage_data)
+
+    if HEALTH_ALIVE[hit_unit] and ALIVE[attacker_unit] then
+        stun_enemy(hit_unit, attacker_unit, hit_direction, stun_duration)
+    end
+end)
+
+mod:hook(BTStaggerAction, "run", function (func, self, unit, blackboard, t, dt)
+    local result, evaluate = func(self, unit, blackboard, t, dt)
+    local stun_end_t = _stun_end_t[unit]
+
+    if stun_end_t then
+        if t < stun_end_t then
+            return "running", evaluate
+        end
+
+        _stun_end_t[unit] = nil
+    end
+
+    return result, evaluate
+end)
+
 --- DamageUtils.calculate_damage observers
 -- 01_damage_calc_changes.lua replaces calculate_damage with mod:hook_origin, so nothing else can hook it.
 -- Debug tools that need to see each calculated hit register through mod:add_calculate_damage_observer(fn).
@@ -208,8 +345,8 @@ function mod.notify_calculate_damage(self, ...)
 end
 
 --- ActionMeleeStart.client_owner_post_update dispatcher
--- Same hook-collision problem as IngameHud above: features that need to run after it (02_career_changes.lua,
--- Timed Block Long) register through mod:add_melee_start_post_update_function(fn)
+-- Same hook-collision problem as IngameHud above: features that need to run after it (04_es_questingknight.lua,
+-- 09_we_waywatcher.lua) register through mod:add_melee_start_post_update_function(fn)
 -- instead of calling mod:hook/hook_safe(ActionMeleeStart, "client_owner_post_update", ...) directly.
 -- fn(self, dt, t, world) runs after the original, in registration order.
 local _melee_start_post_update_functions = {}
@@ -221,6 +358,21 @@ mod:hook(ActionMeleeStart, "client_owner_post_update", function (func, self, dt,
 
     for i = 1, #_melee_start_post_update_functions do
         _melee_start_post_update_functions[i](self, dt, t, world)
+    end
+end)
+
+--- ActionSweep.client_owner_start_action dispatcher
+-- Same hook-collision problem as IngameHud above: Heroism (04_es_questingknight.lua) and Piston Power (08_dr_engineer.lua)
+-- both need it. Register through mod:add_action_sweep_start_function(fn) instead of calling
+-- mod:hook/hook_safe(ActionSweep, "client_owner_start_action", ...) directly.
+-- fn(self, new_action, t, chain_action_data, power_level, action_init_data) runs after the original, in registration order.
+local _action_sweep_start_functions = {}
+function mod.add_action_sweep_start_function(self, func)
+    _action_sweep_start_functions[#_action_sweep_start_functions + 1] = func
+end
+mod:hook_safe(ActionSweep, "client_owner_start_action", function (self, ...)
+    for i = 1, #_action_sweep_start_functions do
+        _action_sweep_start_functions[i](self, ...)
     end
 end)
 
@@ -246,7 +398,7 @@ end)
 -- sub-buffs instead of hooking BuffExtension.add_buff: add_buff checks sub_buff.apply_condition itself, so the
 -- check only costs anything when that template is added, not on every add_buff of every unit.
 -- condition(unit, sub_buff_template, params) returns false to block the sub-buff. Conditions chain, so
--- several features can gate the same template (e.g. 07_dr_slayer.lua).
+-- several features can gate the same template (e.g. 15_wh_zealot.lua).
 -- Never gate "planted_return_to_normal_*": lerped slowdowns are undone by adding those on removal, so blocking them
 -- leaves the movement setting permanently scaled down.
 function mod.add_buff_apply_condition(self, buff_template_name, condition)
@@ -279,6 +431,116 @@ function mod.is_action_movement_speed_up(self, params)
 
     return not not (external_multiplier and external_multiplier > 1)
 end
+
+-- The movement slowdowns of weapon attacks and holding block. Carried objects (sacks, statues, torches) use them too.
+local WEAPON_SLOWDOWN_BUFFS = {
+    "planted_decrease_movement",
+    "planted_fast_decrease_movement",
+    "planted_charging_decrease_movement",
+}
+
+--- Weapon slowdown removal
+-- Features that fully remove the weapon movement slowdown (05_dr_ranger.lua No Dawdling, 07_dr_slayer.lua No Escape,
+-- 09_we_waywatcher.lua Fervent Huntress) register through mod:add_weapon_slowdown_removal(weapon_slots, is_active).
+-- weapon_slots: set of wielded slot names it applies to, is_active(unit): whether the unit currently has the feature.
+-- Actions that speed the player up are never blocked.
+local _weapon_slowdown_removals = {}
+
+function mod.add_weapon_slowdown_removal(self, weapon_slots, is_active)
+    _weapon_slowdown_removals[#_weapon_slowdown_removals + 1] = {
+        weapon_slots = weapon_slots,
+        is_active = is_active,
+    }
+end
+
+local function allows_weapon_slowdown(unit, template, params)
+    if mod:is_action_movement_speed_up(params) then
+        return true
+    end
+
+    local inventory_extension = ScriptUnit.has_extension(unit, "inventory_system")
+    local wielded_slot = inventory_extension and inventory_extension:get_wielded_slot_name()
+
+    if not wielded_slot then
+        return true
+    end
+
+    for i = 1, #_weapon_slowdown_removals do
+        local entry = _weapon_slowdown_removals[i]
+
+        if entry.weapon_slots[wielded_slot] and entry.is_active(unit) then
+            return false
+        end
+    end
+
+    return true
+end
+
+-- Done after all mods load so a later rewrite of these templates can't drop the condition
+mod:add_all_mods_loaded_function(function ()
+    for _, buff_name in ipairs(WEAPON_SLOWDOWN_BUFFS) do
+        mod:add_buff_apply_condition(buff_name, allows_weapon_slowdown)
+    end
+end)
+
+--- Melee slowdown reduction talents (apply_action_lerp_movement_buff dispatcher)
+-- Talents that shrink the melee weapon movement slowdown (01_es_mercenary.lua Stand Clear, 13_wh_captain.lua
+-- Charmed Life) register through mod:add_melee_slowdown_reduction_talent(talent_name, slowdown_multiplier) instead of
+-- hooking BuffFunctionTemplates.functions.apply_action_lerp_movement_buff themselves.
+-- Melee attacks and holding block slow through the "planted_*_decrease_movement" family. Their final multiplier
+-- (template value or the action's external_multiplier) is stored on buff.multiplier when added, and the update
+-- funcs lerp towards it every frame, so scaling it once on apply shrinks the whole slowdown. Removal returns the
+-- current lerped value, so the slowdown is still fully undone.
+-- slowdown_multiplier scales the slowdown itself (0.5 = half), so the result never goes above 1.
+-- Hooking the apply func instead of swapping apply_buff_func keeps the name Devotion (15_wh_zealot.lua) looks for.
+local _melee_slowdown_sub_buffs = {}
+local _melee_slowdown_reduction_talents = {}
+
+function mod.add_melee_slowdown_reduction_talent(self, talent_name, slowdown_multiplier)
+    _melee_slowdown_reduction_talents[#_melee_slowdown_reduction_talents + 1] = {
+        talent_name = talent_name,
+        slowdown_multiplier = slowdown_multiplier,
+    }
+end
+
+-- Done after all mods load so a later rewrite of these templates is still covered
+mod:add_all_mods_loaded_function(function ()
+    for _, buff_name in ipairs(WEAPON_SLOWDOWN_BUFFS) do
+        local template = BuffTemplates[buff_name]
+
+        for _, sub_buff in ipairs(template and template.buffs or {}) do
+            _melee_slowdown_sub_buffs[sub_buff] = true
+        end
+    end
+end)
+
+mod:hook_safe(BuffFunctionTemplates.functions, "apply_action_lerp_movement_buff", function (unit, buff, params)
+    local multiplier = buff.multiplier
+
+    if not (_melee_slowdown_sub_buffs[buff.template] and multiplier and multiplier < 1) then
+        return
+    end
+
+    local talent_extension = ScriptUnit.has_extension(unit, "talent_system")
+
+    if not talent_extension then
+        return
+    end
+
+    for i = 1, #_melee_slowdown_reduction_talents do
+        local entry = _melee_slowdown_reduction_talents[i]
+
+        if talent_extension:has_talent(entry.talent_name) then
+            local inventory_extension = ScriptUnit.has_extension(unit, "inventory_system")
+
+            if inventory_extension and inventory_extension:get_wielded_slot_name() == "slot_melee" then
+                buff.multiplier = 1 - (1 - multiplier) * entry.slowdown_multiplier
+            end
+
+            return
+        end
+    end
+end)
 
 --- In-game localization
 -- Replace original strings, if _quick_localize can fetch custom strings
@@ -337,8 +599,14 @@ mod:dofile("scripts/mods/TourneyBalance/logging_and_qol/mod_checker")
 -- Basic QOL Features
 mod:dofile("scripts/mods/TourneyBalance/logging_and_qol/basic_qol")
 
+-- Skeleton Transparency (mod setting)
+mod:dofile("scripts/mods/TourneyBalance/logging_and_qol/skeleton_transparency")
+
 -- Debugging Tools
 mod:dofile("scripts/mods/TourneyBalance/debugging/stagger_state_visualizer")
+
+-- Career strings export - "/tb_copy_career_strings" copies career ability/passive/perk/talent strings as JSON
+mod:dofile("scripts/mods/TourneyBalance/debugging/career_strings_export")
 
 
 --[[

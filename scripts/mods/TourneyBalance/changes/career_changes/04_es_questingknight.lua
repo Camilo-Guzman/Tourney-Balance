@@ -9,8 +9,8 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		**Quests** (Adventure)
 		- The Grimoire and Tome quests can now roll on maps without Grimoires or Tomes.
 		- Health Regeneration quest: find a Grimoire, or the team restores 3000 health (healing, temporary health or regeneration).
-		- Damage Reduction quest: find a Tome, or the team lands 1000 headshots.
-		- Cooldown Regeneration quest: kill a Monster, or use 50 Career Skills as a team.
+		- Damage Reduction quest: find a Tome, or the team lands 500 headshots.
+		- Cooldown Regeneration quest: kill a Monster, or use 30 Career Skills as a team.
 		- Cooldown Regeneration reward increased to 20% (from 10%), and 30% with improved rewards (from 15%).
 
 		### Talents
@@ -29,13 +29,13 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		
 		| Difficulty | New Value | Old Value |
 		| --- | --- | --- |
-		| **Recruit** | 100 | 50 |
-		| **Veteran** | 150 | 60 |
-		| **Champion** | 250 | 75 |
-		| **Legend** | 300 | 85 |
-		| **Cataclysm** | 350 | 100 |
-		| **Cataclysm 2** | 400 | 100 |
-		| **Cataclysm 3** | 500 | 100 |
+		| **Recruit** | 100 | 100 |
+		| **Veteran** | 150 | 125 |
+		| **Champion** | 250 | 150 |
+		| **Legend** | 300 | 175 |
+		| **Cataclysm** | 350 | 200 |
+		| **Cataclysm 2** | 400 | 200 |
+		| **Cataclysm 3** | 500 | 200 |
 
 		**Virtue of Stoicism**
 		- Reduced health refunded to 25% of damage taken (from 50%).
@@ -81,7 +81,7 @@ local function flat_amount(amount)
 	return amounts
 end
 
--- New quest: the whole team uses 50 career skills, or anyone kills a Monster (the vanilla kill_monsters condition).
+-- New quest: the whole team uses 30 career skills, or anyone kills a Monster (the vanilla kill_monsters condition).
 -- Its progress is synced to clients like any other quest, so the template needs a NetworkLookup entry
 -- (appended, same as insert_talent_buff_template does for buffs).
 InGameChallengeTemplates.tb_team_use_ultimates = {
@@ -454,7 +454,8 @@ local function tb_heroism_heavy_finish(self)
 	end
 end
 
-mod:hook_safe(ActionSweep, "client_owner_start_action", tb_heroism_heavy_start)
+-- Registered through the dispatcher in TourneyBalance.lua (Piston Power also needs this function)
+mod:add_action_sweep_start_function(tb_heroism_heavy_start)
 mod:hook_safe(ActionSweep, "finish", tb_heroism_heavy_finish)
 mod:hook_safe(ActionShieldSlam, "client_owner_start_action", tb_heroism_heavy_start)
 mod:hook_safe(ActionShieldSlam, "finish", tb_heroism_heavy_finish)
@@ -467,19 +468,15 @@ local side_quest_challenge = {
 	type = "kill_enemies",
 	amount = {
 		1,
-		100, --50
-		150, --60
-		250, --75
-		300, --85
-		350, --100
-		400, --100
-		500  --100
+		100, -- 100
+		150, -- 125
+		250, -- 150
+		300, -- 175
+		350, -- 200
+		400, -- 200
+		500, -- 200
 	}
 }
-mod:hook_origin(PassiveAbilityQuestingKnight, "_get_side_quest_challenge", function(self)
-	return side_quest_challenge
-end)
-
 
 --[[
 	Virtue of Stoicism

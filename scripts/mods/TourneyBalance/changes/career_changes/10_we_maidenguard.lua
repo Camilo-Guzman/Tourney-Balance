@@ -3,7 +3,7 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 local is_server = require("scripts/mods/TourneyBalance/_api/shared_utils").is_server
 
 -- Forward-declared: defined in the Birch Stance section further down, but called from the shared
--- update_weapon_actions hook in the Oak Guard section above it.
+-- update_weapon_actions hook in the Deep Roots section above it.
 local tb_maidenguard_update_birch_stance_damage_reduction
 
 --[[
@@ -11,7 +11,8 @@ local tb_maidenguard_update_birch_stance_damage_reduction
 		---
 		## Handmaiden
 		### Career Ability
-		- Increased hitbox width/depth ult to 2/3 (from 1.5/0.4).
+		- Increased hitbox depth ult to 3 (from 0.4).
+		- Removed the 0.4s grace period after dash where enemies won't target her.
 
 		### Passives
 		**Ariel's Benison**
@@ -19,11 +20,9 @@ local tb_maidenguard_update_birch_stance_damage_reduction
 		- Added effect: Allies revived by her take 50% reduced damage for 2 seconds.
 
 		**Renewal**
-		- Stam regen aura range increased to 20 (from 5).
 		- THP gained from her THP talents beyond max health is given as THP, split between allies in the aura that are not at full health.
 
-		**Oak Guard (listed)**
-		- (Added to list) Increases maximum stamina by 1.
+		**Deep Roots**
 		- Added effect: Blocking starts immediately, even mid-attack.
 		- Added 40% increased healing received.
 
@@ -40,7 +39,7 @@ local tb_maidenguard_update_birch_stance_damage_reduction
 		- Increased stacks gained to 3 (from 2).
 
 		**Dance of Blades**
-		- Increased power to 15% (from 10%) and duration to 6s (from 2s).
+		- Increased duration to 6s (from 3s).
 
 		**Heart of Oak**
 		- Increased health bonus to 20% (from 15%).
@@ -64,10 +63,18 @@ mod:hook(CareerAbilityWEMaidenGuard, "_run_ability", function (func, self, ...)
 
     local status_extension = self._status_extension
     -- hitbox is a rectangular cube / cuboid with given width, height and length, and offset_forward changes its position relative to character's
-    status_extension.do_lunge.damage.width = 2    --1.5    --width of hitbox
+    status_extension.do_lunge.damage.width = 1.5    --1.5    --width of hitbox
     status_extension.do_lunge.damage.depth_padding = 3  --0.4    --length of hitbox
     status_extension.do_lunge.damage.offset_forward = 0   --0    --position of hitbox
 
+end)
+
+-- Remove the 0.4s untargetability after the dash.
+mod_api.insert_buff_function("end_maidenguard_ability_grace_period", function (unit, buff, params)
+    local status_extension = ScriptUnit.extension(unit, "status_system")
+
+    status_extension:set_invisible(false, true, buff, true)
+    status_extension:set_noclip(false, buff)
 end)
 
 -- General fix for a whereabouts-tracking crash when jump/fall and landing inputs are queued in the same frame
@@ -95,22 +102,20 @@ end)
 
 ]]
 --[[
-    Oak Guard - listed
+    Deep Roots
 ]]
 -- 40% increased healing received (moved from Heart of Oak)
-mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_maidenguard_oak_guard_healing_received", {
+mod_api.insert_talent_buff_template("wood_elf", "tb_kerillian_maidenguard_deep_roots_healing_received", {
 	stat_buff = "healing_received",
 	multiplier = 0.4,
 })
 mod_api.insert_career_passives("we_2", {
-    "tb_kerillian_maidenguard_oak_guard_healing_received",
+    "tb_kerillian_maidenguard_deep_roots_healing_received",
 })
-mod_api.insert_perk_text("tb_we_2d", "Oak Guard", "Increases stamina by 1. Blocking starts instantly.")
-mod_api.insert_career_perk_descriptions("we_2", "tb_we_2d")
+-- Replace the vanilla Deep Roots perk text (career_passive_name_we_2d) instead of adding a second entry
+mod_api.insert_text("career_passive_desc_we_2d", "Increases stamina by 1. Blocking starts instantly. Increases healing received by 40%.")
 
--- Blocking starts immediately: raise the "blocking" status the instant block is pressed, independent of the
--- current weapon action, so the current attack's animation keeps playing while damage mitigation is already active.
--- Always active for the career (not tied to a talent pick), matching the other always-on base passives.
+-- Blocking starts immediately
 local function tb_instant_block_wielding_blockable_melee(inventory_extension)
     local equipment = inventory_extension:equipment()
     local wielded = equipment.wielded
@@ -125,7 +130,7 @@ local function tb_instant_block_set_blocking(unit, status_extension, blocking, t
     status_extension:set_blocking(blocking)
 
     if blocking then
-        status_extension.timed_block = t + 0.5
+        status_extension:start_timed_block(t)
     end
 
     local network_manager = Managers.state.network
@@ -139,6 +144,14 @@ local function tb_instant_block_set_blocking(unit, status_extension, blocking, t
             network_manager.network_transmit:send_rpc_server("rpc_set_blocking", go_id, blocking)
         end
     end
+end
+
+-- Current weapon action settings (false when idle, so it can be stored and compared like an action). Only called on frames
+-- where the hook is about to force block, not every frame.
+local function tb_instant_block_current_action(inventory_extension)
+    local _, right_hand_weapon_extension, left_hand_weapon_extension = CharacterStateHelper.get_item_data_and_weapon_extensions(inventory_extension)
+
+    return CharacterStateHelper.get_current_action_data(left_hand_weapon_extension, right_hand_weapon_extension) or false
 end
 
 -- Let real weapon action system go first, so push chaining back into block on continued hold happens completely untouched.
@@ -157,13 +170,31 @@ mod:hook(CharacterStateHelper, "update_weapon_actions", function (func, t, unit,
         local wants_block = input_extension:get("action_two_hold")
 
         if wants_block and not status_extension.blocking then
-            tb_instant_block_set_blocking(unit, status_extension, true, t)
+            local current_action = tb_instant_block_current_action(inventory_extension)
 
-            status_extension._tb_instant_block_forced_block = true
+            -- Safeguard against fighting vanilla over the blocking flag: if something else cleared the block we forced during
+            -- this same action (e.g. ActionPushStagger clears blocking every frame once 0.5s into a push, which never ends
+            -- while the game is paused), yield until the action changes or block is released. Otherwise both sides would
+            -- send rpc_set_blocking every frame and can overflow a lagging peer's reliable send queue.
+            if current_action ~= status_extension._tb_instant_block_yielded_action then
+                if status_extension._tb_instant_block_forced_block and current_action == status_extension._tb_instant_block_forced_action then
+                    status_extension._tb_instant_block_yielded_action = current_action
+                    status_extension._tb_instant_block_forced_block = false
+                else
+                    tb_instant_block_set_blocking(unit, status_extension, true, t)
+
+                    status_extension._tb_instant_block_forced_block = true
+                    status_extension._tb_instant_block_forced_action = current_action
+                end
+            end
         elseif status_extension._tb_instant_block_forced_block and not wants_block then
             tb_instant_block_set_blocking(unit, status_extension, false, t)
 
             status_extension._tb_instant_block_forced_block = false
+        end
+
+        if not wants_block then
+            status_extension._tb_instant_block_yielded_action = nil
         end
     end
 
@@ -177,10 +208,7 @@ end)
     Renewal
 ]]
 -- Replace the vanilla Renewal perk text (career_passive_name_we_2b) instead of adding a second Renewal entry
-mod_api.insert_text("career_passive_desc_we_2b_2", "Aura that increases stamina regeneration speed by 100%. Kerillian's gains 40% increased healing received and shares overflowing temporary health from her level 5 talents evenly divided to injured teammates.")
-mod_api.update_talent_buff_template("wood_elf", "kerillian_maidenguard_passive_stamina_regen_aura", {
-	range = 20 -- 5
-})
+mod_api.insert_text("career_passive_desc_we_2b_3", "Aura that increases stamina regeneration speed by 100%. Kerillian shares overflowing temporary health from her THP talents evenly divided to injured teammates.")
 
 -- THP Handmaiden gains from her THP talents beyond her max health is divided evenly between the alive allies inside the Renewal aura
 -- that are not at full health, and given to them as THP. Registered through the add_heal dispatcher in TourneyBalance.lua.
@@ -189,27 +217,7 @@ local RENEWAL_SHARE_HEAL_TYPE = "heal_from_proc"
 local renewal_sharing = false -- guards against the share heals re-entering this wrapper
 local renewal_recipients = {}
 
--- THP talent heals are flagged while their proc runs: on the server, DamageUtils.heal_network reaches add_heal synchronously.
--- Proc functions of the THP talents (03_thp_talents_changes.lua, loaded before this file): Carve, Execute, Sting, Second Wind
-local RENEWAL_THP_TALENT_PROC_FUNCTIONS = {
-    "heal_damage_targets_on_melee",
-    "heal_percentage_of_enemy_hp_on_melee_kill",
-    "tb_heal_finesse_damage_on_melee",
-    "tb_heal_stagger_targets_on_melee",
-}
-local renewal_thp_talent_heal = false
-
-for i = 1, #RENEWAL_THP_TALENT_PROC_FUNCTIONS do
-    mod:hook(ProcFunctions, RENEWAL_THP_TALENT_PROC_FUNCTIONS[i], function (func, ...)
-        renewal_thp_talent_heal = true
-
-        local result = func(...)
-
-        renewal_thp_talent_heal = false
-
-        return result
-    end)
-end
+-- THP talent heals are recognised by mod:is_thp_talent_heal() (03_thp_talents_changes.lua, loaded before this file).
 
 local function get_renewal_aura_range()
     local template = BuffTemplates[RENEWAL_AURA_BUFF]
@@ -225,7 +233,7 @@ mod:add_player_add_heal_wrapper(function (func, self, healer_unit, heal_amount, 
     local status_extension = self.status_extension
     local overflow = 0
 
-    if self.is_server and renewal_thp_talent_heal and not renewal_sharing and healer_unit == unit and game and game_object_id and heal_amount > 0
+    if self.is_server and mod:is_thp_talent_heal() and not renewal_sharing and healer_unit == unit and game and game_object_id and heal_amount > 0
         and not status_extension:is_knocked_down() then
         local career_extension = ScriptUnit.has_extension(unit, "career_system")
 
@@ -388,48 +396,6 @@ end)
 --[[
     Focused Spirit
 ]]
--- Fix friendly fire reset buff
-mod_api.insert_proc_function("maidenguard_reset_unharmed_buff", function (owner_unit, buff, params)
-    local attacker_unit = params[1]
-    local damage_amount = params[2]
-    local damaged = true
-
-    if damage_amount and damage_amount == 0 then
-        damaged = false
-    end
-
-    -- Check for friendly fire
-    local side = Managers.state.side.side_by_unit[owner_unit]
-    local player_and_bot_units = side.PLAYER_AND_BOT_UNITS
-    local shot_by_friendly = false
-    local allies = (player_and_bot_units and #player_and_bot_units) or 0
-
-    for i = 1, allies, 1 do
-        local ally_unit =  player_and_bot_units[i]
-        if ally_unit == attacker_unit then
-            shot_by_friendly = true
-        end
-    end
-
-    if ALIVE[owner_unit] and not shot_by_friendly and damaged then
-        local buff_extension = ScriptUnit.has_extension(owner_unit, "buff_system")
-        local buff_name = "kerillian_maidenguard_power_level_on_unharmed_cooldown"
-        local network_manager = Managers.state.network
-        local network_transmit = network_manager.network_transmit
-        local unit_object_id = network_manager:unit_game_object_id(owner_unit)
-        local buff_template_name_id = NetworkLookup.buff_templates[buff_name]
-
-        if is_server() then
-            buff_extension:add_buff(buff_name, {
-                attacker_unit = owner_unit
-            })
-        else
-            network_transmit:send_rpc_server("rpc_add_buff", unit_object_id, buff_template_name_id, unit_object_id, 0, true)
-        end
-
-        return true
-    end
-end)
 mod_api.update_talent_buff_template("wood_elf", "kerillian_maidenguard_power_level_on_unharmed", {
     multiplier = 0.30, -- 0.15%
 	stat_buff = "power_level_melee", -- power_level
@@ -487,103 +453,16 @@ mod_api.insert_text("kerillian_maidenguard_speed_on_block_desc", "Blocking an at
 --[[
     Dance of Blades
 ]]
--- Now grants 15% power lasting for 6 seconds.
+-- Now lasting for 6 seconds.
 mod_api.update_talent_buff_template("wood_elf", "kerillian_maidenguard_power_on_dodge", {
-	duration = 6, -- 2
-	multiplier = 0.15 -- 0.1
+	duration = 6, -- 3
+	multiplier = 0.15 -- 0.15
 })
 mod_api.update_talent("we_maidenguard", 4, 2, {
     description = "kerillian_maidenguard_versatile_dodge_desc",
     description_values = {},
 })
 mod_api.insert_text("kerillian_maidenguard_versatile_dodge_desc", "Dodging while blocking increases dodge range by 20%. Dodging while not blocking increases Kerillian's power by 15% for 6 seconds.")
-
--- Instant dodging (disabled)
---[==[
-local function tb_always_on_ground()
-    return true
-end
-
-local DANCE_OF_BLADES_CANCEL_COOLDOWN = 1
-
--- Instant dodge: Can start mid-dodge, 1s internal cooldown for blocking and non-blocking dodge
-mod:hook(PlayerCharacterStateDodging, "update", function (func, self, unit, input, dt, context, t)
-    local talent_extension = ScriptUnit.extension(unit, "talent_system")
-    local has_dance_of_blades = talent_extension:has_talent("kerillian_maidenguard_versatile_dodge")
-
-    if has_dance_of_blades and not self.csm.state_next then
-        local status_extension = self.status_extension
-        local cancel_cd_field = status_extension.blocking and "_tb_dance_of_blades_cancel_cd_blocking" or "_tb_dance_of_blades_cancel_cd_not_blocking"
-        local cancel_ready = t >= (status_extension[cancel_cd_field] or 0)
-
-        if cancel_ready then
-            local start_dodge, dodge_direction = CharacterStateHelper.check_to_start_dodge(unit, self.input_extension, status_extension, t)
-
-            if start_dodge then
-                local params = self.temp_params
-
-                params.dodge_direction = dodge_direction
-
-                status_extension[cancel_cd_field] = t + DANCE_OF_BLADES_CANCEL_COOLDOWN
-
-                self.csm:change_state("dodging", params)
-
-                return
-            end
-        end
-    end
-
-    if not has_dance_of_blades then
-        return func(self, unit, input, dt, context, t)
-    end
-
-    --[[
-        Vanilla dodging also lets a jump input near the end of the dodge cancel it straight into a real jump ("dodge-jump").
-        Uncomment below to prevent mid air dodge-jumps.
-    ]]
-    local locomotion_extension = self.locomotion_extension
-    local real_is_on_ground = locomotion_extension.is_on_ground
-    --local real_jump_allowed = locomotion_extension.jump_allowed
-    --local really_on_ground = real_is_on_ground(locomotion_extension)
-
-    locomotion_extension.is_on_ground = tb_always_on_ground
-    --locomotion_extension.jump_allowed = function (self)
-    --    return really_on_ground and real_jump_allowed(self)
-    --end
-
-    local ok, err = pcall(func, self, unit, input, dt, context, t)
-
-    locomotion_extension.is_on_ground = real_is_on_ground
-    --locomotion_extension.jump_allowed = real_jump_allowed
-
-    if not ok then
-        error(err, 0)
-    end
-end)
-
--- Allow dodging mid air and mid-ult
-for _, state_class in ipairs({ PlayerCharacterStateJumping, PlayerCharacterStateFalling }) do
-    mod:hook(state_class, "update", function (func, self, unit, input, dt, context, t)
-        local talent_extension = ScriptUnit.extension(unit, "talent_system")
-
-        if talent_extension:has_talent("kerillian_maidenguard_versatile_dodge") and not self.csm.state_next then
-            local start_dodge, dodge_direction = CharacterStateHelper.check_to_start_dodge(unit, self.input_extension, self.status_extension, t)
-
-            if start_dodge then
-                local params = self.temp_params
-
-                params.dodge_direction = dodge_direction
-
-                self.csm:change_state("dodging", params)
-
-                return
-            end
-        end
-
-        return func(self, unit, input, dt, context, t)
-    end)
-end
-]==]
 
 --[[
     Heart of Oak
@@ -614,7 +493,7 @@ mod_api.update_talent("we_maidenguard", 5, 2, {
 })
 mod_api.insert_text("kerillian_maidenguard_block_cost_desc", "Reduces block cost by 30.0% and damage taken by 30.0% while blocking.")
 
--- The damage reduction only applies while actually blocking. Called from the shared update_weapon_actions hook above (Oak Guard)
+-- The damage reduction only applies while actually blocking. Called from the shared update_weapon_actions hook above (Deep Roots)
 tb_maidenguard_update_birch_stance_damage_reduction = function (unit, status_extension)
     local talent_extension = ScriptUnit.extension(unit, "talent_system")
 

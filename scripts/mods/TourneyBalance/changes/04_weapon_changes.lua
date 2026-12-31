@@ -5,7 +5,7 @@ mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/general_weapon_ch
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/weapon_fixes")
 -- career ability
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/career_ability/bw_pyromancer_ult")
-mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/career_ability/we_thornsister_blackvenom")
+mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/career_ability/dr_engineer_crank_gun")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/career_ability/we_waystalker_trueflight")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/career_ability/wh_bountyhunter_shotgun")
 -- melee
@@ -38,6 +38,8 @@ mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/melee/wh_falchion
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/melee/wh_flail")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/melee/wh_hammer_and_tome")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/melee/wh_holy_hammer")
+mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/melee/wh_rapier")
+
 -- ranged
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/bw_beam")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/bw_bolt")
@@ -46,6 +48,9 @@ mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/bw_corusca
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/bw_fireball")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/bw_soulstealer")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/crossbows")
+mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/dr_drakefire")
+mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/dr_engineer_bomb")
+mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/dr_handgun")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/dr_pistol")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/dr_throwing_axes")
 mod:dofile("scripts/mods/TourneyBalance/changes/weapon_changes/ranged/dr_trollhammer")
