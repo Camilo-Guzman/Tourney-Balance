@@ -93,7 +93,10 @@ local function server_roll_crafting(side, item_name)
             if wearer_go_id then
                 -- Gives it to the owner (stored as an additional item where the career allows), or spawns it as a pickup at
                 -- the given position if the slot is full
-                inventory_system:rpc_give_equipment(nil, NetworkConstants.invalid_game_object_id, wearer_go_id, slot_id, item_name_id, POSITION_LOOKUP[wearer_unit])
+                -- Not POSITION_LOOKUP: mod.update runs before the game refreshes it, so it holds last frame's stale Vector3s
+                local position = Unit.world_position(wearer_unit, 0)
+
+                inventory_system:rpc_give_equipment(nil, NetworkConstants.invalid_game_object_id, wearer_go_id, slot_id, item_name_id, position)
             end
         end
     end

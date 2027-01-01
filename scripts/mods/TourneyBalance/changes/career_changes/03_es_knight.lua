@@ -24,6 +24,9 @@ local mod_api = require("scripts/mods/TourneyBalance/_api/_mod_api")
 		- Removes range limit for Protective Presence
 		- Increased block cost reduction to 30% (from 20%)
 
+		**That's Bloody Teamwork!**
+		- Fixed range to 10 (from 5), matching Protective Presence.
+
 		**Comrades in Arms**
 		- Closest player mode (green outline).
 		- Guard select team mate mode (green outline with number).
@@ -117,6 +120,14 @@ mod_api.update_talent("es_knight", 4, 1, {
 	description_values = {},
 })
 mod_api.insert_text("tb_markus_knight_rock_of_reikland_desc", "Protective Presence is always active and grants 30% block cost reduction.")
+
+--[[
+	That's Bloody Teamwork!
+]]
+-- Fix: 6.14 raised Protective Presence to 10m, but this talent has its own hardcoded range that was left at 5
+mod_api.update_talent_buff_template("empire_soldier", "markus_knight_damage_taken_ally_proximity", {
+	range = 10, -- 5
+})
 
 --[[
 	Comrades in Arms - Adjustment from Passive
