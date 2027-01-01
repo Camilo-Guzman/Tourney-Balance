@@ -24,7 +24,7 @@ local stagger_types = require("scripts/utils/stagger_types")
 		- Stagger counts from Bulwark benefit all player.
 
 		**Mainstay**
-		- Melee hits apply 1 stagger countfor 2s, up to 1 stacks.
+		- Melee hits apply 1 stagger count for 2s, up to 1 stacks.
 		- Stagger counts from Mainstay only benefit players with Mainstay.
 		- Stagger count can not be applied by pushes or shield bash splash hits.
 		- Stagger count can only be applied to elites.
