@@ -102,9 +102,9 @@ mod:hook_origin(ActionBeam, "client_owner_post_update", function(self, dt, t, wo
 	self.overcharge_timer = self.overcharge_timer + dt
 
 	if current_action.overcharge_interval <= self.overcharge_timer then
-		local overcharge_amount = PlayerUnitStatusSettings.overcharge_values.charging
+		local overcharge_amount = PlayerUnitStatusSettings.overcharge_values.beam_staff_channel
 
-		self.overcharge_extension:add_charge(overcharge_amount)
+		self.overcharge_extension:add_charge(overcharge_amount, nil, "beam_staff_channel")
 
 		self._is_critical_strike = ActionUtils.is_critical_strike(owner_unit, current_action, t)
 		self.overcharge_timer = 0
@@ -147,7 +147,7 @@ mod:hook_origin(ActionBeam, "client_owner_post_update", function(self, dt, t, wo
 						local node = Actor.node(hit_actor)
 						local hit_zone = breed.hit_zones_lookup[node]
 						local hit_zone_name = hit_zone.name
-						hit_enemy = (allow_friendly_fire or is_enemy) and hit_zone_name ~= "afro"
+						hit_enemy = (allow_friendly_fire and breed.is_player or is_enemy) and hit_zone_name ~= "afro"
 					else
 						hit_enemy = true
 					end
@@ -229,7 +229,7 @@ mod:hook_origin(ActionBeam, "client_owner_post_update", function(self, dt, t, wo
 									overcharge_amount = 0
 								end
 
-								self.overcharge_extension:add_charge(overcharge_amount * self.ramping_interval)
+								self.overcharge_extension:add_charge(overcharge_amount * self.ramping_interval, nil, current_action.overcharge_type)
 							end
 						end
 					end

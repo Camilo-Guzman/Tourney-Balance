@@ -372,7 +372,7 @@ mod_api.update_talent("we_thornsister", 5, 1, {
 	description = "kerillian_thorn_sister_double_poison_desc",
 	description_values = {},
 })
-mod_api.insert_text("kerillian_thorn_sister_double_poison_desc", "Blackvenom effects can now stack. Max 2 stacks.")
+mod_api.insert_text("kerillian_thorn_sister_double_poison_desc", "Blackvenom effects can now stack. Max 3 stacks.")
 
 --[[
 	Repel
@@ -619,7 +619,7 @@ SpawnUnitTemplates.thornsister_thorn_wall_unit = {
 		end
 	end
 }
-mod_api.insert_text("kerillian_thorn_sister_tanky_wall_desc_2", "Increase the width of the Thorn Wall and duration to 10 seconds.\n\nWeapon special: Toggles Thornbed, slowing enemies inside by 50%% for 10 seconds and applying max stacks of max stacks of Blackvenom Poison.")
+mod_api.insert_text("kerillian_thorn_sister_tanky_wall_desc_2", "Increase the width of the Thorn Wall and duration to 10 seconds.\n\nWeapon special: Toggles Thornbed, slowing enemies inside by 50%% for 10 seconds and applying max stacks of Blackvenom Poison.")
 
 -- Slows/poisons enemies in flat walls via the wall's per-tick update. Kept last so failing hook can't stop rest of section loading.
 local tb_flat_wall_last_check_t = setmetatable({}, { __mode = "k" })
@@ -715,10 +715,10 @@ thorn_wall_push_data.stagger_impact[5] = stagger_types.medium
 --[[
 	Blackvenom Thicket
 ]]
-mod_api.insert_text("kerillian_thorn_sister_debuff_wall_desc_2", "Thornwake instead causes roots to burst from the ground, stunning enemies for 3 seconds and applying max stacks of Blackvenom Poison.")
+mod_api.insert_text("kerillian_thorn_sister_debuff_wall_desc_2", "Thornwake instead causes roots to burst from the ground, stunning enemies for 4 seconds and applying max stacks of Blackvenom Poison.")
 
 -- Stun every enemy hit (shared hooks in TourneyBalance.lua)
-local BLACKVENOM_STUN_DURATION = 3
+local BLACKVENOM_STUN_DURATION = 4
 
 mod:add_explosion_stun("we_thornsister_career_skill_explosive_wall_explosion", BLACKVENOM_STUN_DURATION)
 mod:add_explosion_stun("we_thornsister_career_skill_explosive_wall_explosion_improved", BLACKVENOM_STUN_DURATION)

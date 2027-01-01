@@ -430,15 +430,16 @@ local function do_damage_calculation(attacker_unit, damage_source, original_powe
 	end
 
 	if is_player_friendly_fire then
-		local friendly_fire_multiplier = difficulty_settings.friendly_fire_multiplier
+		-- "or 0" is needed (same as vanilla): Recruit, incl. the keep, has no friendly_fire_multiplier. Without it the host
+		-- crashed when an Engineer shot an allied Thorn Sister wall with the crank gun: walls count as allies, and the crank
+		-- gun's damage profile has its own friendly_fire_multiplier, so the line below did nil * 0.2.
+		local friendly_fire_multiplier = difficulty_settings.friendly_fire_multiplier or 0
 
 		if damage_profile and damage_profile.friendly_fire_multiplier then
 			friendly_fire_multiplier = friendly_fire_multiplier * damage_profile.friendly_fire_multiplier
 		end
 
-		if friendly_fire_multiplier then
-			damage = damage * friendly_fire_multiplier
-		end
+		damage = damage * friendly_fire_multiplier
 	end
 
 	local heavy_armor_damage = false

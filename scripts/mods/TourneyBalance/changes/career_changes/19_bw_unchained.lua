@@ -110,7 +110,7 @@ mod_api.insert_buff_function("tb_unchained_passive_abandon_drain_update", functi
 	DamageUtils.add_damage_network(unit, unit, ABANDON_HEALTH_COST, "torso", "life_tap", nil, Vector3(0, 0, 0), "life_tap", nil, unit, nil, nil, nil, nil, nil, nil, nil, nil, 1)
 
 	if health_extension:current_health() < health_before then
-		reduce_cooldown_percent_on_owner(unit, ABANDON_COOLDOWN)
+		reduce_cooldown_percent_on_owner(unit, ABANDON_COOLDOWN, true) -- of the unmodified cooldown, as in vanilla
 	end
 end)
 
@@ -320,4 +320,8 @@ mod_api.update_talent("bw_unchained", 5, 3, { -- update description
 	},
 })
 
-
+--[[
+	Abandon (talent)
+]]
+-- Official effect, the tooltip only adds the numbers (vanilla sienna_unchained_health_to_cooldown_update)
+mod_api.insert_text("sienna_unchained_health_to_ult_desc_2", "When overcharging, Sienna drains 7.5 health for 10% cooldown reduction every 0.25 seconds. Living Bomb can now stagger Monsters.")

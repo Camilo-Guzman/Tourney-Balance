@@ -7,13 +7,12 @@ local IGNORED_SHARED_DAMAGE_TYPES = {
 	suicide = true,
 	knockdown_bleed = true
 }
-local INVALID_DAMAGE_TO_OVERHEAT_DAMAGE_SOURCES = {
-	temporary_health_degen = true,
-	overcharge = true,
-	life_tap = true,
-	ground_impact = true,
-	life_drain = true
+-- Converted to overcharge even if the attacker no longer counts as an enemy (as in official)
+local VALID_DAMAGE_TO_OVERHEAT_DAMAGE_SOURCES = {
+	chaos_troll = true,
+	skaven_stormfiend = true,
 }
+-- TB: never converted, even from enemies
 local INVALID_DAMAGE_TO_OVERHEAT_DAMAGE_TYPES = {
 	warpfire_face = true,
 	vomit_face = true,
@@ -41,7 +40,8 @@ local INVALID_GROMRIL_DAMAGE_SOURCE = {
 }
 local IGNORE_DAMAGE_REDUCTION_DAMAGE_SOURCE = {
 	life_tap = true,
-	suicide = true
+	suicide = true,
+	temporary_health_degen = true,
 }
 local POSITION_LOOKUP = POSITION_LOOKUP
 local unit_get_data = Unit.get_data
@@ -116,23 +116,14 @@ mod:set_apply_buffs_to_damage(function(current_damage, attacked_unit, attacker_u
 			local is_disabled = status_extension:is_disabled()
 
 			if not is_disabled then
-				local valid_damage_to_overheat = not INVALID_DAMAGE_TO_OVERHEAT_DAMAGE_SOURCES[damage_source] and not INVALID_DAMAGE_TO_OVERHEAT_DAMAGE_TYPES[damage_type]
-				local unit_side = Managers.state.side.side_by_unit[attacked_unit]
-				local player_and_bot_units = unit_side.PLAYER_AND_BOT_UNITS
-				local shot_by_friendly = false
-				local allies = (player_and_bot_units and #player_and_bot_units) or 0
-
-				for i = 1, allies, 1 do
-					local ally_unit =  player_and_bot_units[i]
-					if ally_unit == attacker_unit then
-						shot_by_friendly = true
-					end
-				end
-
+				-- Only damage from enemies converts (official since 6.14), not e.g. self damage, allies or ownerless barrels
+				local side_manager = Managers.state.side
+				local is_enemy = side_manager:is_enemy(attacker_unit, attacked_unit) or side_manager:is_enemy(source_attacker_unit, attacked_unit) or VALID_DAMAGE_TO_OVERHEAT_DAMAGE_SOURCES[damage_source]
+				local valid_damage_to_overheat = is_enemy and not INVALID_DAMAGE_TO_OVERHEAT_DAMAGE_TYPES[damage_type]
                 local is_poison_damage = POISON_DAMAGE_TYPES[damage_type] or POISON_DAMAGE_SOURCES[damage_source]
                 local is_ranged_attack = RangedAttackTypes[buff_attack_type]
 
-				if valid_damage_to_overheat and damage > 0 and not shot_by_friendly and not is_knocked_down and not is_poison_damage and not is_ranged_attack then
+				if valid_damage_to_overheat and damage > 0 and not is_knocked_down and not is_poison_damage and not is_ranged_attack then
 					local original_damage = damage
 					local new_damage = buff_extension:apply_buffs_to_value(damage, "damage_taken_to_overcharge")
 
